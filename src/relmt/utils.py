@@ -824,15 +824,15 @@ def valid_combinations(
 
         # Find neigbours
         nbrs = defaultdict(list)
-        for u, v in ipairs:
+        for u, v in pairs:
             nbrs[u].append(v)
             nbrs[v].append(u)
         for x in nbrs:
             nbrs[x].sort()
 
-        # For each edge (u, v) with u < v, intersect N(u) and N(v)
+        # For each edge (u, v) with assumed u < v, intersect N(u) and N(v)
         # but only keep neighbors > v to avoid duplicates.
-        for u, v in sorted(ipairs):
+        for u, v in sorted(pairs):
             nu = nbrs[u]
             nv = nbrs[v]
             i = j = 0
