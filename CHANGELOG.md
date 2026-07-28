@@ -9,14 +9,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [0.6.0-beta] - 2026-06-29
 
 ### Added
-- Config option 'excude_files' to specify which exclusion files to consider
+- Config option 'exclude_files' to specify which exclusion files to consider
 - `relmt admit` has new option `--post`
 - Amplitude filter method 'constrained'
 - `relmt plot-mt` has additional coloring and sorting options
 - `relmt plot-amplitude` now plots residuals
 
 ### Changed
-- MT summary file reports sesiduals and scalar product RMS
+- MT summary file reports residuals and scalar product RMS
 - Updated example notebooks
 - Improved configuration and header comments
 - `relmt admit` only computes gap and station count when required
@@ -40,7 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Configuration options:
   - `harvard_convention` to read / write MTs in up-south-east convention
   - `auto_lowpass_vs` to estimate lowpass corner frequency
-  - `min_shared_path` to exlude certain event combinations
+  - `min_shared_path` to exclude certain event combinations
   - `max_p_equations` to reduce number of P constraints
 - Phase identifier can have arbitrary suffix ("P...", "S...")
 - Unittests for `main`
@@ -49,7 +49,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `relmt plot-alignment` has improved annotations
 - `relmt align`:
-  - itereates over files in alignment directory
+  - iterates over files in alignment directory
   - does not require station file
 - Amplitude files sorted by station distance and relative event magnitudes
 - `utils.hash_plunge_table` considers station depth
