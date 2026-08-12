@@ -474,6 +474,9 @@ def choose_passband(
     if any(~np.isfinite([hpas, lpas])):
         return None, None
 
+    if (hpas <= 0) or (lpas <= 0):
+        return None, None
+
     # Positive strict, negative not strict
     strict = bool(np.sign(min_dynamic_range) + 1)
 
