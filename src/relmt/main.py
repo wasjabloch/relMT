@@ -72,7 +72,7 @@ def align_entry(
         Overwrite existing aligned waveform files. Activated by '--overwrite'
     """
 
-    excl = io.read_exclude_files(config["exclude_files"])
+    excl = io.read_exclude_files(config["exclude_files"], directory)
 
     wvids = core.iterate_waveid(directory, iteration, excl)
 
@@ -224,7 +224,7 @@ def exclude_entry(
     excl = core.exclude.copy()
 
     logger.info(f"Reading previous excludes from: {file}")
-    excl = io.read_exclude_files(file)
+    excl = io.read_exclude_files(file, directory)
 
     # Collect new excludes in this dictionary
     excludes = {"no_data": [], "snr": [], "cc": [], "ecn": []}
@@ -375,7 +375,7 @@ def amplitude_entry(
     if filter_method not in ["auto", "manual", "constrained"]:
         raise ValueError(f"Unknown 'amplitude_filter': {filter_method}. Exiting.")
 
-    exclude = io.read_exclude_files(config["exclude_files"])
+    exclude = io.read_exclude_files(config["exclude_files"], directory)
 
     # Exclude some observations
     wvids = core.iterate_waveid(directory, iteration, exclude)
@@ -731,7 +731,7 @@ def admit_entry(
     eq_batches = config["equation_batches"]
     keep_ev = config["keep_events"]
 
-    exclude = io.read_exclude_files(config["exclude_files"])
+    exclude = io.read_exclude_files(config["exclude_files"], directory)
 
     exclude_wvid = exclude["waveform"]
 
@@ -1642,7 +1642,7 @@ def plot_alignment_entry(
         dt_pca = None
 
     if do_exclude:
-        excl = io.read_exclude_files(config["exclude_files"])
+        excl = io.read_exclude_files(config["exclude_files"], directory)
         iin, event_list = qc.included_events(excl, **hdr.kwargs(qc.included_events))
 
     # Get cc from file or recompute
@@ -1884,6 +1884,7 @@ def plot_mt_entry(
     sort_by: str | None = None,
     color_by: str | None = None,
     saveas: Path | str | None = None,
+    directory: Path = Path(),
 ) -> None:
     """Plot moment tensors
 
@@ -1899,6 +1900,8 @@ def plot_mt_entry(
         Overlay DC component at this fraction of the full moment
     saveas:
         If given, save the figure to this path instead of showing it interactively
+    directory:
+        Root directory of the config.
     """
 
     # Attributes only found in sumary file
@@ -1918,7 +1921,7 @@ def plot_mt_entry(
     ]
 
     mtd = io.read_mt_table(mtfile, harvard_convention=config["harvard_convention"])
-    evd = io.read_event_table(config["event_file"])
+    evd = io.read_event_table(directory / config["event_file"])
 
     evns = np.array(list(mtd))
     names = [evd[evn].name for evn in mtd]

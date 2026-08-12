@@ -115,7 +115,9 @@ def read_station_table(
     return {c: core.Station(n, e, d, c) for c, n, e, d in zip(code, north, east, depth)}
 
 
-def read_exclude_files(filenames: str | Path | list[str] | list[Path]) -> core.Exclude:
+def read_exclude_files(
+    filenames: str | Path | list[str] | list[Path], directory: Path
+) -> core.Exclude:
     """
     Read an exclude file
 
@@ -123,6 +125,8 @@ def read_exclude_files(filenames: str | Path | list[str] | list[Path]) -> core.E
     ----------
     filenames:
         Names of one or more exclude files
+    directory:
+        Directory to look for the files
 
     Returns
     -------
@@ -141,10 +145,10 @@ def read_exclude_files(filenames: str | Path | list[str] | list[Path]) -> core.E
 
     for filename in filenames:
         try:
-            with open(str(filename), "r") as fid:
+            with open(str(directory / filename), "r") as fid:
                 excl = yaml.safe_load(fid) or {}
         except FileNotFoundError:
-            logger.warning(f"Exclude file not found: {filename}")
+            logger.warning(f"Exclude file not found: {directory / filename}")
             nmiss += 1
             continue
 
