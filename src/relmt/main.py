@@ -35,6 +35,7 @@ import multiprocessing as mp
 from multiprocessing import shared_memory as sm
 from argparse import ArgumentParser, Namespace
 from collections import defaultdict
+from matplotlib.pyplot import close
 
 logger = core.register_logger(__name__)
 
@@ -1685,6 +1686,8 @@ def plot_alignment_entry(
     elif confirm:
         input("Press any key to continue...")
 
+    close(fig)
+
 
 def plot_spectra_entry(
     arrf: Path,
@@ -1745,6 +1748,8 @@ def plot_spectra_entry(
     else:
         input("Press any key to continue...")
 
+    close(fig)
+
 
 def plot_amplitude_entry(
     ampfile: Path,
@@ -1800,6 +1805,8 @@ def plot_amplitude_entry(
     else:
         input("Press any key to continue...")
 
+    close(fig)
+
 
 def plot_connections_entry(
     ampfile: Path,
@@ -1844,6 +1851,8 @@ def plot_connections_entry(
         fig.savefig(saveas)
     else:
         input("Press any key to continue...")
+
+    close(fig)
 
 
 # Mapping of sorting/coloring keys to their description
@@ -1978,6 +1987,8 @@ def plot_mt_entry(
         fig.savefig(saveas)
     else:
         input("Press any key to continue...")
+
+    close(fig)
 
 
 plot_mt_entry.__doc__ += """
