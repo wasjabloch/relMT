@@ -883,7 +883,8 @@ observations, and with a higher misfit.""",
     "max_s_equations": (
         "int",
         """
-As `max_p_equations`, but for S equations.""",
+As `max_p_equations`, but for S equations. A negative number is interpreted as
+factor of used P-equations (e.g. `-2` uses twice the number of P equations)""",
     ),
     "keep_events": (
         "list",

@@ -895,7 +895,28 @@ def admit_entry(
     # Make sure we don't have too many equations
     if max_s_equations is not None or max_p_equations is not None:
         max_p_equations = max_p_equations or len(pamps)
-        max_s_equations = max_s_equations or len(samps) * (int(two_s) + 1)
+
+        if max_s_equations is None:
+            # Use all S equations (count them double if desired)
+            max_s_equations = len(samps) * (int(two_s) + 1)
+
+        elif max_s_equations < 0:
+
+            # Interpret number of equations as factor of S equations
+            fac = abs(max_s_equations)
+            max_s_equations = len(pamps) * fac
+
+            logger.info(
+                f"Counting {len(pamps) * fac} S-equations, ({fac} times P-equations)"
+            )
+
+            # But if we do not have enough equations
+            if len(pamps) * fac > len(samps) * (int(two_s) + 1):
+                logger.warning(
+                    f"Not engouh S-observations available, falling back to maximum"
+                )
+                max_s_equations = len(samps) * (int(two_s) + 1)
+
         pamps, samps = qc.reduce_equations(
             pamps,
             samps,
