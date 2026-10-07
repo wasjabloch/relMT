@@ -99,6 +99,23 @@ def test_hash_plunge_table_station_depth():
     assert np.all(np.diff(tab[:, idep]) >= 0)
 
 
+def test_hash_plunge_table_too_distant():
+    # Test if too distant events result in a nan value, not an Error
+    pwd = Path(__file__).parent
+
+    vmodf = pwd / "data" / "mvel.txt"
+    vmodel = io.read_velocity_model(vmodf, has_kilometer=True)
+
+    # No ray reaches 1000 km distance
+    large_distance = 1e6  # m
+    out = angle.hash_plunge_table(
+        vmodel[:, :2], np.array([100]), np.array([0, large_distance]), 500
+    )
+
+    assert not np.isnan(out[0, 0])
+    assert np.isnan(out[-1, -1])
+
+
 def test_azimuth():
     result = angle.azimuth(0, 0, 1, 1)
     assert np.isclose(result, 45.0)

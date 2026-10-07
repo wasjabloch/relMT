@@ -300,9 +300,12 @@ def hash_plunge_table(
             frac = (del_x - xsave[ind - 1]) / (xsave[ind] - xsave[ind - 1])
             t1 = tsave[ind - 1] + frac * (tsave[ind] - tsave[ind - 1])
 
-            min_ind = ind[np.argmin(t1)]
-
-            scr1[idel] = psave[min_ind] / usave[min_ind]
+            if len(t1) == 0:
+                # No ray at that distance
+                scr1[idel] = np.nan
+            else:
+                min_ind = ind[np.argmin(t1)]
+                scr1[idel] = psave[min_ind] / usave[min_ind]
 
         angle = np.rad2deg(np.arcsin(scr1))
 
