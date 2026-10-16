@@ -1665,6 +1665,7 @@ def plot_alignment_entry(
     if do_exclude:
         excl = io.read_exclude_files(config["exclude_files"], directory)
         iin, event_list = qc.included_events(excl, **hdr.kwargs(qc.included_events))
+        hdr["events_"] = event_list
 
     # Get cc from file or recompute
     if cc_method == "file":
@@ -1689,7 +1690,7 @@ def plot_alignment_entry(
         raise ValueError(f"Unknown cc_method: {cc_method}")
 
     fig, _ = plot.alignment(
-        arr,
+        arr[iin, :, :],
         hdr,
         dt_mccc,
         dt_rms,
