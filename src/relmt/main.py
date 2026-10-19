@@ -358,6 +358,7 @@ def amplitude_entry(
         ampdir.mkdir()
 
     ncpu = config["ncpu"]
+    discard_misfit = config["discard_misfit"]
 
     try:
         evf = directory / config["event_file"]
@@ -645,6 +646,10 @@ def amplitude_entry(
     else:
         abA = result
 
+    # Discard large misfits
+    if discard_misfit is not None:
+        abA = [amp for amp in abA if amp.misfit < discard_misfit]
+
     abA = amp.sort_amplitudes(abA, event_dict, station_dict)
 
     io.save_amplitudes(
@@ -673,6 +678,10 @@ def amplitude_entry(
             abcB.extend(samplist)
     else:
         abcB = result
+
+    # Discard large misfits
+    if discard_misfit is not None:
+        abcB = [amp for amp in abcB if amp.misfit < discard_misfit]
 
     abcB = amp.sort_amplitudes(abcB, event_dict, station_dict)
 

@@ -804,6 +804,12 @@ Minimum ratio (dB) of low- / high-pass filter bandwidth in an amplitude ratio
 measurement. When positive, discard observation outside dynamic range. When
 negative, lower the high-pass until the (positive) dynamic range is reached.""",
     ),
+    "discard_misfit": (
+        "float",
+        """
+Minimum amplitude misfit to discard after amplitude computation. Useful to
+reduce size of the amplitude files.""",
+    ),
     "admit_suffix": (
         "str",
         """
@@ -992,6 +998,7 @@ class Config:
         lowpass_event_phase_quantile: float | None = None,
         amplitude_measure: str | None = None,
         min_dynamic_range: float | None = None,
+        discard_misfit: float | None = None,
         min_amplitude_misfit: float | None = None,
         max_amplitude_misfit: float | None = None,
         max_s_amplitude_misfit: float | None = None,
