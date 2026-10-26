@@ -782,10 +782,10 @@ passband.""",
     "lowpass_event_phase_quantile": (
         "float",
         """
-Find the lowpass filter that is common to one phase of one event accross all
+Find the lowpass filter that is common to one phase of one event across all
 stations. Use the given quantile of the previously assigned lowpasses. `0`
 indicates minimum value, `0.5` median, `1` maximum value. The criterion is
-applied after the the individual waveform bandpasses are calculated or loaded
+applied after the individual waveform bandpasses are calculated or loaded
 from file.""",
     ),
     "amplitude_measure": (
