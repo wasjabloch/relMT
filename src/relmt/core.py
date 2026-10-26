@@ -1363,6 +1363,11 @@ event exclusion""",
         """
 Minimum allowed expansion coefficient norm of a waveform for event exclusion""",
     ),
+    "keep_events": (
+        "list",
+        """
+Events not to exclude even though they do not pass none of the above thresholds""",
+    ),
     "combine_neighbors": (
         "int",
         """
@@ -1434,6 +1439,7 @@ class Header(Config):
         min_signal_noise_ratio: float | None = None,
         min_correlation: float | None = None,
         min_expansion_coefficient_norm: float | None = None,
+        keep_events: list | None = None,
         combine_neighbors: int | None = None,
         combinations_from_file: bool | None = None,
         min_amp_highpass: float | None = None,

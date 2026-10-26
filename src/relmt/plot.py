@@ -1360,9 +1360,15 @@ def alignment(
         for refev in highlight_events:
             if refev in sevl:
                 iev = sevl.index(refev)
+
+                # Highlight retained events differntly
+                color = "red"
+                if refev in hdr["keep_events"]:
+                    color = "green"
+
                 for iax in hlaxs:
                     ax = axs[iax]
-                    ax.axhline(iev, color="red", zorder=0)
+                    ax.axhline(iev, color=color, zorder=0)
             else:
                 logger.warning(f"Event {refev} not in file. Cannot highlight.")
 

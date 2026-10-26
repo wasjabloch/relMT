@@ -244,6 +244,10 @@ def exclude_entry(
 
         events = np.array(hdr["events_"])
 
+        ikeep = np.full(events.shape, False)
+        if hdr["keep_events"] is not None:
+            ikeep = np.isin(events, hdr["keep_events"])
+
         # Boolean indices of events with no data
         ind = qc.index_nonzero_events(
             arr, null_threshold=hdr["null_threshold"], return_bool=True, return_not=True
@@ -259,7 +263,7 @@ def exclude_entry(
             snr = signal.signal_noise_ratio(
                 arr, **hdr.kwargs(signal.signal_noise_ratio)
             )
-            isnr = snr < minsnr
+            isnr = (snr < minsnr) & ~ikeep
             logger.debug(f"{wvid}: {sum(isnr)} traces with SNR < {minsnr}")
 
         icc = np.full_like(ind, False)
@@ -280,7 +284,7 @@ def exclude_entry(
                 )
                 _, _, cc, _ = signal.correlation_averages(mat, hdr["phase"], False)
 
-            icc = cc < mincc
+            icc = (cc < mincc) & ~ikeep
             logger.debug(f"{wvid}: {sum(icc)} traces with CC < {mincc}")
 
         iecn = np.full_like(ind, False)
@@ -289,7 +293,7 @@ def exclude_entry(
                 arr, **hdr.kwargs(signal.demean_filter_window)
             )
             ec_score = qc.expansion_coefficient_norm(arr, pha)
-            iecn = ec_score < minecn
+            iecn = (ec_score < minecn) & ~ikeep
             logger.debug(f"{wvid}: {sum(iecn)} traces with ECN < {minecn}")
 
         # Write the full phase ID to the exclude lists
