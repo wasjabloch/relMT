@@ -233,6 +233,7 @@ def exclude_entry(
 
         sta, pha = core.split_waveid(wvid)
 
+        # TODO: This should not be necessary any more with the new iterate_waveid
         try:
             arr, hdr = io.read_waveform_array_header(
                 sta,
@@ -1242,8 +1243,11 @@ def solve_entry(
     # Invert and save results
     m, residuals = ls.solve_lsmr(A, b, ev_scale)
 
-    rms = np.sum(residuals**2) / len(residuals)
-    wrms = np.sum((residuals * mis_weights) ** 2) / np.sum(mis_weights)
+    iref = mt_elements * n_ref
+    rms = np.sum(residuals[:-iref] ** 2) / len(residuals[:-iref])
+    wrms = np.sum((residuals[:-iref] * mis_weights.reshape(-1)) ** 2) / np.sum(
+        mis_weights
+    )
 
     logger.info(
         f"Unweighted and weighted RMS are: {rms :7.1e} and {wrms :7.1e} normalized Nm"
