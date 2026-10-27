@@ -47,6 +47,7 @@ def align_entry(
     do_mccc: bool = True,
     do_pca: bool = True,
     overwrite: bool = False,
+    do_cc: bool = True,
 ) -> None:
     """
     Align waveform files and write results into next alignment directory.
@@ -70,6 +71,8 @@ def align_entry(
         Align by principal component analysis. Activated by '--pca'
     overwrite:
         Overwrite existing aligned waveform files. Activated by '--overwrite'
+    do_cc:
+        Compute correlation coefficients after MCCC alignment
     """
 
     excl = io.read_exclude_files(config["exclude_files"], directory)
@@ -159,7 +162,7 @@ def align_entry(
 
         arr = arr[iin, :, :]
 
-        args.append((arr, hdr, dest, do_mccc, do_pca, combinations, lag_times))
+        args.append((arr, hdr, dest, do_mccc, do_pca, combinations, lag_times, do_cc))
 
     if ncpu > 1:
         with mp.Pool(ncpu) as pool:
@@ -2176,6 +2179,12 @@ Software for computing relative seismic moment tensors"""
         help="Align with principal component analysis (PCA).",
     )
 
+    align_p.add_argument(
+        "--nocc",
+        action="store_true",
+        help="Do not compute cross-correlations",
+    )
+
     # Sub arguments of the exlusion routine
     exclude_p.add_argument(
         "--nodata",
@@ -2475,7 +2484,9 @@ def main(args=None):
             logger.info("Aligning with MCCC and PCA")
             parsed.pca = True
             parsed.mccc = True
-        kwargs.update(dict(do_pca=parsed.pca, do_mccc=parsed.mccc))
+        kwargs.update(
+            dict(do_pca=parsed.pca, do_mccc=parsed.mccc, do_cc=not (parsed.nocc))
+        )
 
     if parsed.mode == "exclude":
         exclude_entry(

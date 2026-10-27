@@ -574,6 +574,7 @@ def run(
     do_pca: bool = True,
     mccc_combinations: np.ndarray = np.array([]),
     lag_times: list[str] = [],
+    do_cc: bool = True,
 ):
     """Align waveforms and save results to disk
 
@@ -602,6 +603,8 @@ def run(
         * "S-median": median of S lag time triplets
         * "S-residual": S lag times with lowest residuals
         * "S-cc": S lag times with highest cross-correlation values
+    do_cc:
+        Compute cross correlation coefficients after MCCC alignment
     """
 
     if not (do_pca or do_mccc):
@@ -647,11 +650,15 @@ def run(
         logger.info("Computing aligned correlation coefficients")
 
         # Recompute correlations with shifted traces
-        ccijk, ccij, *_ = signal.correlation_averages(
-            wvmat_cc,
-            header["phase"],
-            set_autocorrelation=False,
-        )
+        if do_cc and not do_pca:
+            ccijk, ccij, *_ = signal.correlation_averages(
+                wvmat_cc,
+                header["phase"],
+                set_autocorrelation=False,
+            )
+        else:
+            ccijk = np.full((nev, nev, nev), np.nan)
+            ccij = np.full((nev, nev), np.nan)
 
         methods = []
         if header["phase"] == "P" and "P" in lag_times:
@@ -719,7 +726,8 @@ def run(
         )
 
         # Save the cc matrix, values are on the shifted traces
-        io.save_results(core.file("cc_matrix", *destination), ccij)
+        if do_cc:
+            io.save_results(core.file("cc_matrix", *destination), ccij)
 
     else:
         # If we don't align with mccc, just, preprocess the input array
@@ -743,6 +751,14 @@ def run(
             -dt_pca - dt_cc,
             **header.kwargs(signal.shift_3d),
         )
+
+        if do_cc:
+            ccijk, ccij, *_ = signal.correlation_averages(
+                wvmat_cc,
+                header["phase"],
+                set_autocorrelation=False,
+            )
+            io.save_results(core.file("cc_matrix", *destination), ccij)
 
     # We are saving a numpy array, not matlab
     header["matlab_variable"] = None
