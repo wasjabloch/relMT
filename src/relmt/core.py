@@ -380,6 +380,20 @@ def file(
     return path
 
 
+def make_aligndir(iteration: int, directory=Path()) -> Path:
+    """Create an alignment directory with the given alignment number"""
+
+    aligndir = directory / f"align{iteration}"
+
+    try:
+        os.mkdir(aligndir)
+        logger.debug(f"Made directory: {aligndir}")
+    except FileExistsError:
+        logger.debug(f"{aligndir} exists.")
+
+    return aligndir
+
+
 def init(directory: str | Path | None = None):
     """Initialize a working directory"""
 
@@ -394,7 +408,7 @@ def init(directory: str | Path | None = None):
     else:
         directory = Path()
 
-    for subdir in ["data", "align1", "align2", "amplitude", "result"]:
+    for subdir in ["data", "align1", "amplitude", "result"]:
         try:
             os.mkdir(directory / subdir)
             logger.debug(f"Made directory: {directory / subdir}")

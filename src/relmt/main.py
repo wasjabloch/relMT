@@ -76,6 +76,9 @@ def align_entry(
 
     wvids = core.iterate_waveid(directory, iteration, excl)
 
+    # Create the target directory, if it does not exist.
+    core.make_aligndir(iteration + 1, directory)
+
     ncpu = config["ncpu"]
     lag_times = config["lag_times"]
 
