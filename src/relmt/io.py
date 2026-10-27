@@ -627,7 +627,13 @@ def read_config(filename: str) -> core.Config:
     with open(filename, "r") as fid:
         buf = yaml.safe_load(fid)
 
-    return core.Config(**buf)
+    conf = core.Config()
+
+    # Set values one by one to accomodate for possible legacy keywords (which will raise a warning)
+    for key, value in buf.items():
+        conf[key] = value
+
+    return conf
 
 
 def read_header(filename: str, default_name: str | None = None) -> core.Header:
