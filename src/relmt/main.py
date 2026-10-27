@@ -164,6 +164,13 @@ def align_entry(
 
         args.append((arr, hdr, dest, do_mccc, do_pca, combinations, lag_times, do_cc))
 
+    # Write a default header to the destination
+    hdrf = core.file("waveform_header", n_align=iteration + 1)
+    try:
+        core.Header().to_file(hdrf)
+    except FileExistsError:
+        logger.debug(f"{hdrf} exists. Will not overwrite.")
+
     if ncpu > 1:
         with mp.Pool(ncpu) as pool:
             pool.starmap(align.run_limited, args)
