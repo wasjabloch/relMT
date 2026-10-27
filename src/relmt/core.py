@@ -218,10 +218,6 @@ basenames_phase_station = {
         "Time shifts from Multi-channel cross correlation",
         "dt_cc.txt",
     ),
-    "mccc_lag_times": (
-        "Pair wise lag times from Multi-channel cross correlation",
-        "lag_times.txt",
-    ),
     "cc_matrix": ("Cross-correlation matrix", "cc.txt"),
     "cc_vector": ("Averaged cross-correlation vector", "c.txt"),
     "pca_time_shift": ("Time shifts from principal component analysis", "dt_pca.txt"),
@@ -715,19 +711,6 @@ Logging verbosity for relMT modules. One of 'DEBUG', 'INFO', 'WARNING', 'ERROR',
         """
 Number of threads to use in some parallel computations""",
     ),
-    "lag_times": (
-        "list[str]",
-        """
-Align parameters
---------------------
-
-Which MCCC lag times to write out. List any of:
-
-   - 'P': P lag times
-   - 'S-median': median of S lag time triplets
-   - 'S-residual': S lag times with lowest residuals
-   - 'S-cc': S lag times with highest cross-correlation values""",
-    ),
     "amplitude_suffix": (
         "str",
         """
@@ -994,7 +977,6 @@ class Config:
         reference_mt_file: str | None = None,
         exclude_files: list[str] | None = None,
         harvard_convention: bool | None = None,
-        lag_times: list[str] | None = None,
         amplitude_suffix: str = "",
         admit_suffix: str = "",
         result_suffix: str = "",
@@ -1075,7 +1057,7 @@ class Config:
                 value = [float(value[0]), float(value[1])]
             elif key in ["events_", "keep_events", "reference_mts"]:
                 value = [int(val) for val in value]
-            elif key in ["lag_times" or "exclude_files"]:
+            elif key in ["exclude_files"]:
                 if type(value) == str:
                     value = [value]
                 elif value is None:

@@ -573,7 +573,6 @@ def run(
     do_mccc: bool = True,
     do_pca: bool = True,
     mccc_combinations: np.ndarray = np.array([]),
-    lag_times: list[str] = [],
     do_cc: bool = True,
 ):
     """Align waveforms and save results to disk
@@ -596,13 +595,6 @@ def run(
     mccc_combinations:
         When aligning using mccc, only combine these pairs (P-waves) or triplets
         (S-waves).
-    lag_times:
-        MCCC lag times to save to file:
-
-        * "P": P lag times
-        * "S-median": median of S lag time triplets
-        * "S-residual": S lag times with lowest residuals
-        * "S-cc": S lag times with highest cross-correlation values
     do_cc:
         Compute cross correlation coefficients after MCCC alignment
     """
@@ -651,64 +643,17 @@ def run(
 
         # Recompute correlations with shifted traces
         if do_cc and not do_pca:
-            ccijk, ccij, *_ = signal.correlation_averages(
+            _, ccij, *_ = signal.correlation_averages(
                 wvmat_cc,
                 header["phase"],
                 set_autocorrelation=False,
             )
         else:
-            ccijk = np.full((nev, nev, nev), np.nan)
             ccij = np.full((nev, nev), np.nan)
 
-        methods = []
-        if header["phase"] == "P" and "P" in lag_times:
-            methods = [""]
-
-        if header["phase"] == "S":
-            methods = [
-                method.split("-")[0] for method in lag_times if method.startswith("S")
-            ]
-
         # Default returned ...
-        dd = ddmc[:-1]  # ... diferential times
         dd_res = ddresmc[:-1]  # diferential time residuals
-        ccp = ccij[evpairsmc[:, 0], evpairsmc[:, 1]]  # cc values
         evpairs = evpairsmc  # event pairs
-        # Use different methods to extract S lag times
-        for method in methods:
-            if header["phase"] == "S":
-                if evpairsmc.shape[0] == nev * (nev - 1) * (nev - 2) / 3:
-                    # Complete set of lag time combinations
-                    evpairs, dd, ccp, dd_res = complete_paired_s_lag_times(
-                        evpairsmc, ddmc, ccijk, ddresmc, method
-                    )
-                else:
-                    # The set is incomplete, so we can't compute the implicit
-                    # combinations
-                    if method == "median":
-                        continue
-                    evpairs, dd, ccp, dd_res = incomplete_paired_s_lag_times(
-                        evpairsmc, ddmc, ccijk, ddresmc, mccc_combinations, method
-                    )
-
-            # Silly format before saving lag times
-            # Look up actual event names
-            evns = np.vectorize(header["events_"].__getitem__)(evpairs)
-
-            evdd = np.char.mod(
-                ["% 9.0f", "% 9.0f", "%13.6e", "%6.3f", "%13.2e"],
-                np.hstack(
-                    (evns, dd[:, np.newaxis], ccp[:, np.newaxis], dd_res[:, np.newaxis])
-                ),
-            )
-
-            # Save the lag times
-            np.savetxt(
-                core.file("mccc_lag_times", *destination, suffix=method),
-                evdd,
-                fmt="%s",
-                header=" EventA    EventB    LagTime(s)     CC   Residual(s)",
-            )
 
         # Sum alignment residuals for each event
         nev = len(header["events_"])
@@ -753,7 +698,7 @@ def run(
         )
 
         if do_cc:
-            ccijk, ccij, *_ = signal.correlation_averages(
+            _, ccij, *_ = signal.correlation_averages(
                 wvmat_cc,
                 header["phase"],
                 set_autocorrelation=False,
