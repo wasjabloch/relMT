@@ -615,7 +615,7 @@ def run(
         maxshift = header["phase_end"] - header["phase_start"]
 
         # Align using MCCC
-        dt_cc, _, ddmc, ddresmc, evpairsmc = mccc_align(
+        dt_cc, _, _, ddresmc, evpairsmc = mccc_align(
             pwv,
             verbose=True,
             maxshift=maxshift,
@@ -637,19 +637,6 @@ def run(
                 arr_shift, **header.kwargs(signal.demean_filter_window)
             )
         )
-
-        # Re-compute the cc's on the shifted traces
-        logger.info("Computing aligned correlation coefficients")
-
-        # Recompute correlations with shifted traces
-        if do_cc and not do_pca:
-            _, ccij, *_ = signal.correlation_averages(
-                wvmat_cc,
-                header["phase"],
-                set_autocorrelation=False,
-            )
-        else:
-            ccij = np.full((nev, nev), np.nan)
 
         # Default returned ...
         dd_res = ddresmc[:-1]  # diferential time residuals
@@ -697,14 +684,6 @@ def run(
             **header.kwargs(signal.shift_3d),
         )
 
-        if do_cc:
-            _, ccij, *_ = signal.correlation_averages(
-                wvmat_cc,
-                header["phase"],
-                set_autocorrelation=False,
-            )
-            io.save_results(core.file("cc_matrix", *destination), ccij)
-
     # We are saving a numpy array, not matlab
     header["matlab_variable"] = None
 
@@ -723,6 +702,14 @@ def run(
     # Save everything
     np.save(arrf, arr_shift)
     header.to_file(hdrf, True)
+
+    if do_cc:
+        _, ccij, *_ = signal.correlation_averages(
+            wvmat_cc,
+            header["phase"],
+            set_autocorrelation=False,
+        )
+        io.save_results(core.file("cc_matrix", *destination), ccij)
 
 
 def run_limited(*args):
