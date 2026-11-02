@@ -1256,9 +1256,9 @@ def solve_entry(
     m, residuals = ls.solve_lsmr(A, b, ev_scale)
 
     iref = mt_elements * n_ref
-    rms = np.sum(residuals[:-iref] ** 2) / len(residuals[:-iref])
-    wrms = np.sum((residuals[:-iref] * mis_weights.reshape(-1)) ** 2) / np.sum(
-        mis_weights
+    rms = np.sqrt(np.sum(residuals[:-iref] ** 2) / len(residuals[:-iref]))
+    wrms = np.sqrt(
+        np.sum((residuals[:-iref] * mis_weights.reshape(-1)) ** 2) / np.sum(mis_weights)
     )
 
     logger.info(
@@ -1331,7 +1331,7 @@ def solve_entry(
             stad,
             phd,
             s_triplets,
-            False,
+            True,  # We need the Bsyn relate to the same events as the observed ones
         )
 
         # Load the waveforms to compute a posteori misfits and ccs
@@ -1462,20 +1462,21 @@ def solve_entry(
         B2obs = np.array([samp.amp_acb for samp in samp_subset])
 
         # Amplitude residuals
-        Ares = Aobs / Asyn
-        B1res = B1obs / Bsyn[:, 0]
-        B2res = B2obs / Bsyn[:, 1]
+        # We here discard the sign differnce to avoid negative values in the logarithm
+        Ares = np.abs(Aobs) / np.abs(Asyn)
+        B1res = np.abs(B1obs) / np.abs(Bsyn[:, 0])
+        B2res = np.abs(B2obs) / np.abs(Bsyn[:, 1])
 
         logger.info("Collecting event statistics...")
 
         # amplitude RMS per event
         amp_rmss = {
             evn: np.sqrt(
-                np.sum(utils.signed_log(Ares[ievp[evn]]) ** 2)
-                + np.sum(utils.signed_log(B1res[ievs[evn]]) ** 2)
-                + np.sum(utils.signed_log(B2res[ievs[evn]]) ** 2)
+                np.sum(Ares[ievp[evn]] ** 2)
+                + np.sum(B1res[ievs[evn]] ** 2)
+                + np.sum(B2res[ievs[evn]] ** 2)
+                / (len(ievp[evn]) + sfac * len(ievs[evn]))
             )
-            / (len(ievp[evn]) + sfac * len(ievs[evn]))
             for evn in relmts
         }
 
@@ -1556,6 +1557,28 @@ def solve_entry(
         )
         for evn in relmts
     }
+
+    if do_predict:
+        # Average misfits and correlation coefficients
+        misps, ccps = np.array(
+            [(amp.misfit, amp.correlation) for amp in pamp_synthetic]
+        ).T
+        misss, ccss = np.array(
+            [(amp.misfit, amp.correlation) for amp in samp_synthetic]
+        ).T
+
+        synavmiss = {
+            evn: np.mean(np.concatenate((misps[ievp[evn]], misss[ievs[evn]])))
+            for evn in relmts
+        }
+
+        # Fisher-average the absolute correlations
+        synavccs = {
+            evn: utils.fisher_average(
+                np.abs(np.concatenate((ccps[ievp[evn]], ccss[ievs[evn]])))
+            )
+            for evn in relmts
+        }
 
     gaps = angle.azimuth_gap(phd, pamp_subset, samp_subset)
 
