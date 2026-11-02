@@ -746,6 +746,8 @@ def save_mt_result_summary(
     links: dict[int, tuple[int, int]] = {},
     misfits: dict[int, float] = {},
     correlations: dict[int, float] = {},
+    synmisfits: dict[int, float] = {},
+    syncorrelations: dict[int, float] = {},
     residual_rms: dict[int, float] = {},
     weighted_residual_rms: dict[int, float] = {},
     amplitude_rms: dict[int, float] = {},
@@ -832,6 +834,8 @@ def save_mt_result_summary(
         "  S-links",
         "  Misfit",
         "Correlation",
+        "PredMisfit",
+        "PredCorrelation",
         "ResidualRMS",
         "WghtResdRMS",
         "AmplitudeRMS",
@@ -842,7 +846,7 @@ def save_mt_result_summary(
 
     fmts = (
         "%9s %13.6e %13.6e %13.6e %13.6e %13.6e %13.6e %20s %12.3f %12.3f %12.3f "
-        "%18.6f %5.2f %5.2f %4.0f %4.0f %9.0f %9.0f %8.4f %11.5f %11.5e %11.5e "
+        "%18.6f %5.2f %5.2f %4.0f %4.0f %9.0f %9.0f %8.4f %11.5f %10.4f %15.5f %11.5e %11.5e "
         "%12.6e %12.6f %9.2f %10.6f"
     ).split()
 

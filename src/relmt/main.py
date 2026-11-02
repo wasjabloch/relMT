@@ -1625,6 +1625,8 @@ def solve_entry(
         links,
         avmiss,
         avccs,
+        synavmiss,
+        synavccs,
         res_rmss,
         wres_rmss,
         amp_rmss,
