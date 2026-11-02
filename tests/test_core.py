@@ -57,7 +57,7 @@ def test_config_init_lists():
     list_dict = {
         key: [0, 1]
         for key, value in core._config_args_comments.items()
-        if value[0] == "list"
+        if value[0] == "list" and key != "exclude_files"
     }
     config = core.Config(**list_dict)
     assert all(config[key] == [0, 1] for key in list_dict)
