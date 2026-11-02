@@ -116,7 +116,7 @@ def read_station_table(
 
 
 def read_exclude_files(
-    filenames: str | Path | list[str] | list[Path], directory: Path
+    filenames: str | Path | list[str] | list[Path], directory: Path = Path()
 ) -> core.Exclude:
     """
     Read an exclude file
