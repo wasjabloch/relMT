@@ -1943,6 +1943,8 @@ _attr_keys = {
     "s-links": "S links",
     "misfit": "Average waveform misfit",
     "correlation": "Average waveform correlation",
+    "predicted-misfit": "Average predicted waveform misfit",
+    "predicted-correlation": "Average predicted waveform correlation",
     "residual-rms": "Log10 RMS of inversion residuals (scaled Nm)",
     "weighted-rms": "Log10 RMS of weighted inversion residuals (scaled Nm)",
     "amplitude-rms": "Amplitude misfit RMS",
@@ -1988,6 +1990,8 @@ def plot_mt_entry(
         "s-links",
         "misfit",
         "correlation",
+        "predicted-misfit",
+        "predicted-correlation",
         "residual-rms",
         "weighted-rms",
         "amplitude-rms",
@@ -2008,7 +2012,7 @@ def plot_mt_entry(
 
     if sort_by in summary_atts or color_by in summary_atts:
         try:
-            mtdata = np.loadtxt(mtfile, usecols=[14] + list(range(16, 26))).T
+            mtdata = np.loadtxt(mtfile, usecols=[14] + list(range(16, 28))).T
         except IndexError:
             msg = "Too few columns in mtfile. Please give a 'mt_summary' file."
             raise IndexError(msg)
@@ -2025,14 +2029,16 @@ def plot_mt_entry(
         "links": mtdata[1, :] + mtdata[2, :],
         "misfit": mtdata[3,],
         "correlation": mtdata[4,],
+        "predicted-misfit": mtdata[5,],
+        "predicted-correlation": mtdata[6,],
         "p-links": mtdata[1, :],
         "s-links": mtdata[2, :],
-        "residual-rms": np.log10(mtdata[5, :]),
-        "weighted-rms": np.log10(mtdata[6, :]),
-        "amplitude-rms": mtdata[7, :],
-        "boot-scalprod": mtdata[8, :],
-        "boot-kagan": mtdata[9, :],
-        "boot-moment": mtdata[10, :],
+        "residual-rms": np.log10(mtdata[7, :]),
+        "weighted-rms": np.log10(mtdata[8, :]),
+        "amplitude-rms": mtdata[9, :],
+        "boot-scalprod": mtdata[10, :],
+        "boot-kagan": mtdata[11, :],
+        "boot-moment": mtdata[12, :],
     }
 
     try:
