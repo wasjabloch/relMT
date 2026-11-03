@@ -1434,7 +1434,7 @@ class Header(Config):
         min_signal_noise_ratio: float | None = None,
         min_correlation: float | None = None,
         min_expansion_coefficient_norm: float | None = None,
-        keep_events: list | None = None,
+        keep_events: list = [],
         combine_neighbors: int | None = None,
         combinations_from_file: bool | None = None,
         min_amp_highpass: float | None = None,
