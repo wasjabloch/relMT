@@ -390,7 +390,7 @@ def amplitude_entry(
         raise ValueError(f"Unknown 'amplitude_measure': {compare_method}. Exiting.")
 
     filter_method = config["amplitude_filter"]  # auto, manual, or fixed
-    if filter_method not in ["auto", "manual", "constrained"]:
+    if filter_method not in ["auto", "manual"]:
         raise ValueError(f"Unknown 'amplitude_filter': {filter_method}. Exiting.")
 
     exclude = io.read_exclude_files(config["exclude_files"], directory)
@@ -432,12 +432,8 @@ def amplitude_entry(
                 for evn in hdr["events_"]
             }
 
-    elif filter_method == "auto" or filter_method == "constrained":
+    elif filter_method == "auto":
         logger.info("Finding filter automatically")
-
-        constrained = filter_method == "constrained"
-        if constrained:
-            logger.info("Using constraints from header variables")
 
         # Read or compute bassbands
         bpf = core.file(
@@ -472,7 +468,6 @@ def amplitude_entry(
                     event_dict,
                     **config.kwargs(signal.phase_passbands),
                     exclude=exclude,
-                    constrained=constrained,
                 )
 
             io.save_yaml(bpf, pasbnds, format_bandpass=True)
