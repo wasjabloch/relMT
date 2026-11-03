@@ -477,20 +477,24 @@ def choose_passband(
     if (hpas <= 0) or (lpas <= 0):
         return None, None
 
-    # Positive strict, negative not strict
-    strict = bool(np.sign(min_dynamic_range) + 1)
-
-    if (dr := dB(lpas / hpas)) < abs(min_dynamic_range) and strict:
-        msg = "Dynamic range of {:.3g} below positive threshold.".format(dr)
-        msg += "Returning `None`"
-        logger.debug(msg)
+    if hpas >= lpas and min_dynamic_range is None:
         return None, None
 
-    elif dr < abs(min_dynamic_range) and not strict:
-        msg = "Dynamic range of {:.3g} below absolute negative threshold.".format(dr)
-        msg += "Relaxing highpass."
-        logger.debug(msg)
-        hpas = lpas / 10 ** (abs(min_dynamic_range) / 10)
+    if min_dynamic_range is not None:
+        # Positive strict, negative not strict
+        strict = bool(np.sign(min_dynamic_range) + 1)
+
+        if (dr := dB(lpas / hpas)) < abs(min_dynamic_range) and strict:
+            msg = f"Dynamic range of {dr:.3g} below positive threshold."
+            msg += "Returning `None`"
+            logger.debug(msg)
+            return None, None
+
+        elif dr < abs(min_dynamic_range) and not strict:
+            msg = f"Dynamic range of {dr:.3g} below absolute negative threshold."
+            msg += "Relaxing highpass."
+            logger.debug(msg)
+            hpas = lpas / 10 ** (abs(min_dynamic_range) / 10)
 
     return hpas, lpas
 
