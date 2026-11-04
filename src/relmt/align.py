@@ -657,10 +657,6 @@ def run(
             core.file("mccc_time_shift", *destination), np.vstack((dt_cc, rms)).T
         )
 
-        # Save the cc matrix, values are on the shifted traces
-        if do_cc:
-            io.save_results(core.file("cc_matrix", *destination), ccij)
-
     else:
         # If we don't align with mccc, just, preprocess the input array
         wvmat_cc = utils.concat_components(

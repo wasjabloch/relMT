@@ -399,7 +399,7 @@ def phase_dict_hash_plunge(
     )
 
     # Distance and depth coordinate vectors
-    # Distance is expected to begin at 0, else strange IndexErrors occur
+    # Distance and depth are expected to begin at 0, else strange IndexErrors occur
     maxdist = max(dist_dep_stdep[:, 0])
     maxdep = max(dist_dep_stdep[:, 1])
     logger.debug(f"Found maximum event-station distance: {maxdist} m")
@@ -407,6 +407,14 @@ def phase_dict_hash_plunge(
 
     distv = np.linspace(0.0, maxdist, nquerry)
     depv = np.linspace(0.0, maxdep, nquerry)
+
+    # Set depth of events above ground to smallest non-null depths in vector
+    iair = dist_dep_stdep[:, 1] <= 0
+
+    if sum(iair) > 0:
+        logger.warning(f"Detected {sum(iair)} air-quakes. Setting depth to {depv[1]} m")
+
+    dist_dep_stdep[iair, 1] = depv[1]
 
     vpmodel = vmodel[:, :2]
     vsmodel = vmodel[:, [0, 2]]

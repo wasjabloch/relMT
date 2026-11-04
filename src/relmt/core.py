@@ -725,9 +725,9 @@ Suffix appended to files, naming the parameters parsed to 'amplitude'""",
 Filter method to apply for amplitude measure. One of:
 
    - 'manual': Use 'highpass' and 'lowpass' of the waveform header files.
-   - 'auto': compute filter corners using the "auto" options below
-   - 'constrained': As 'auto', but read constraints on high- and lowpass from
-     header variables 'min_amp_highpass' and 'max_amp_lowpass'.""",
+   - 'auto': compute filter corners using the "auto" options below. Respect
+     constraints on high- and lowpass from header variables 'min_amp_highpass'
+     and 'max_amp_lowpass'.""",
     ),
     "auto_highpass_periods": (
         "float",
@@ -1157,10 +1157,9 @@ class Config:
                 f"Unknown 'amplitude_measure': {value}. "
                 "Must be 'direct' or 'indirect'."
             )
-        if key == "amplitude_filter" and value not in ["manual", "auto", "constrained"]:
+        if key == "amplitude_filter" and value not in ["manual", "auto"]:
             raise ValueError(
-                f"Unknown 'amplitude_filter': {value}. "
-                "Must be 'manual', 'auto', or 'constrained'."
+                f"Unknown 'amplitude_filter': {value}. " "Must be 'manual' or 'auto'."
             )
         if key == "auto_lowpass_method" and value not in [
             "duration",
@@ -1379,13 +1378,13 @@ Combine event pairs stored in file 'STATION_PHASE-combination.txt'""",
         "float",
         """
 Minimum highpass filter corner (Hertz) used by `relmt amplitude` when
-'amplitude_filter' is 'constrained'""",
+'amplitude_filter' is 'auto'""",
     ),
     "max_amp_lowpass": (
         "float",
         """
 Maximum lowpass filter corner (Hertz) used by `relmt amplitude` when
-'amplitude_filter' is 'constrained'""",
+'amplitude_filter' is 'auto'""",
     ),
     "events_": (
         "list",
@@ -1435,7 +1434,7 @@ class Header(Config):
         min_signal_noise_ratio: float | None = None,
         min_correlation: float | None = None,
         min_expansion_coefficient_norm: float | None = None,
-        keep_events: list | None = None,
+        keep_events: list = [],
         combine_neighbors: int | None = None,
         combinations_from_file: bool | None = None,
         min_amp_highpass: float | None = None,
