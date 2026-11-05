@@ -2012,7 +2012,7 @@ def plot_mt_entry(
             msg = "Too few columns in mtfile. Please give a 'mt_summary' file."
             raise IndexError(msg)
     else:
-        mtdata = np.full((11, len(mtd)), np.nan)
+        mtdata = np.full((13, len(mtd)), np.nan)
 
     keys = {
         None: np.arange(len(mtd)),
