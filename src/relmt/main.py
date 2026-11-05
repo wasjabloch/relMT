@@ -1540,8 +1540,8 @@ def solve_entry(
     misps, ccps = np.array([(amp.misfit, amp.correlation) for amp in pamp_subset]).T
     misss, ccss = np.array([(amp.misfit, amp.correlation) for amp in samp_subset]).T
 
-    avmiss = {
-        evn: np.mean(np.concatenate((misps[ievp[evn]], misss[ievs[evn]])))
+    medmiss = {
+        evn: np.median(np.concatenate((misps[ievp[evn]], misss[ievs[evn]])))
         for evn in relmts
     }
 
@@ -1562,8 +1562,8 @@ def solve_entry(
             [(amp.misfit, amp.correlation) for amp in samp_synthetic]
         ).T
 
-        synavmiss = {
-            evn: np.mean(np.concatenate((misps[ievp[evn]], misss[ievs[evn]])))
+        synmedmiss = {
+            evn: np.median(np.concatenate((misps[ievp[evn]], misss[ievs[evn]])))
             for evn in relmts
         }
 
@@ -1618,9 +1618,9 @@ def solve_entry(
         relmts,
         gaps,
         links,
-        avmiss,
+        medmiss,
         avccs,
-        synavmiss,
+        synmedmiss,
         synavccs,
         res_rmss,
         wres_rmss,
