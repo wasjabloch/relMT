@@ -1363,10 +1363,17 @@ Minimum allowed expansion coefficient norm of a waveform for event exclusion""",
         """
 Events not to exclude even though they do not pass none of the above thresholds""",
     ),
+    "manual_shift_file": (
+        "str",
+        """
+When using `relmt align --manual`, apply time shifts from this YAML file. Format
+is `event number`: `time shift`, where `time shift` is positive seconds to shift
+the waveform to a later time (to the right).""",
+    ),
     "combine_neighbors": (
         "int",
         """
-Combine this many nearest neighboring events. Ignored when using
+Combine this many nearest neighboring events. ignored when using
 'combinations_from_file'.""",
     ),
     "combinations_from_file": (
@@ -1435,6 +1442,7 @@ class Header(Config):
         min_correlation: float | None = None,
         min_expansion_coefficient_norm: float | None = None,
         keep_events: list = [],
+        manual_shift_file: str | None = None,
         combine_neighbors: int | None = None,
         combinations_from_file: bool | None = None,
         min_amp_highpass: float | None = None,

@@ -27,7 +27,7 @@ import numpy as np
 from scipy.signal import bessel, butter, lfilter, filtfilt
 import scipy.fft as fft
 from typing import Iterable
-from relmt import utils, core, align, extra, qc
+from relmt import utils, core, align, extra, qc, io
 
 logger = core.register_logger(__name__)
 
@@ -286,6 +286,33 @@ def shift(mtx: np.ndarray, dt: np.ndarray, sampling_rate: float) -> np.ndarray:
         n,
     )
     return sfn
+
+
+def shift_from_dict(
+    arr: np.ndarray, shiftd: dict[int:float], sampling_rate: float, events_: list
+) -> np.ndarray:
+    """
+    Shift a waveform matrix using manual time shifts from a file.
+
+    Parameters
+    ----------
+    arr:
+        Waveform array, with time aligned along last axis
+    shiftd:
+        Dictionary mapping event IDs to manual time shifts
+    sampling_rate:
+        Sampling rate (Hertz)
+    events_:
+        List of event IDs for which to apply shifts
+
+    Returns
+    -------
+    out:
+        Shifted seismogram section
+    """
+
+    dt = np.array([shiftd.get(event, 0) for event in events_])
+    return shift_3d(arr, dt, sampling_rate)
 
 
 # @core._doc_config_args

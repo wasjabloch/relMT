@@ -44,6 +44,7 @@ def align_entry(
     config: core.Config,
     directory: Path = Path(),
     iteration: int = 0,
+    do_manual: bool = False,
     do_mccc: bool = True,
     do_pca: bool = True,
     overwrite: bool = False,
@@ -65,6 +66,8 @@ def align_entry(
     iteration:
         Current alignment iteration number. `0`: read from 'data/', `>0` read from
         alignment iteration folder. Number parsed to the '--alignment' option.
+    do_manual:
+        Read manual time shifts from shift file. Activated by '--manual'
     do_mccc:
         Align by multi-channel cross-correlation. Activated by '--mccc'
     do_pca:
@@ -105,7 +108,7 @@ def align_entry(
             else:
                 continue  # Do not process when they exist
 
-        # Read the soure
+        # Read the source
         try:
             arr, hdr = io.read_waveform_array_header(*source)
         except FileNotFoundError:
@@ -148,6 +151,15 @@ def align_entry(
         ):
             logger.warning(f"Not enough events for {wvid}")
             continue
+
+        # Apply manual time shift first thing
+        if do_manual and hdr["manual_shift_file"] is not None:
+            shiftd = io.read_yaml(
+                directory / core.aligndir(iteration) / hdr["manual_shift_file"]
+            )
+            arr = signal.shift_from_dict(
+                arr, shiftd, **hdr.kwargs(signal.shift_from_dict)
+            )
 
         # Only parse valid events
         hdr["events_"] = list(np.array(hdr["events_"])[iin])
@@ -2110,8 +2122,7 @@ def make_parser() -> ArgumentParser:
     }
 
     parser = ArgumentParser(
-        description="""
-Software for computing relative seismic moment tensors"""
+        description="""Software for computing relative seismic moment tensors"""
     )
 
     subpars = parser.add_subparsers(dest="mode")
@@ -2151,7 +2162,6 @@ Software for computing relative seismic moment tensors"""
 
     # Now set the functions to be called
     init_p.set_defaults(command=core.init)
-    align_p.set_defaults(command=align_entry)
     amp_p.set_defaults(command=amplitude_entry)
     solve_p.set_defaults(command=solve_entry)
 
@@ -2168,6 +2178,12 @@ Software for computing relative seismic moment tensors"""
     align_p.add_argument(*option["config"][0], **option["config"][1])
     align_p.add_argument(*option["alignment"][0], **option["alignment"][1])
     align_p.add_argument(*option["overwrite"][0], **option["overwrite"][1])
+
+    align_p.add_argument(
+        "--manual",
+        action="store_true",
+        help="Apply manual time shifts from `manual_shift_file`",
+    )
 
     align_p.add_argument(
         "--mccc",
@@ -2479,17 +2495,36 @@ def main(args=None):
         kwargs.update(dict(iteration=n_align, overwrite=overwrite))
 
     if parsed.mode == "align":
+
+        if parsed.manual:
+            logger.info("Appling manual time shifts")
+
         if parsed.mccc:
             logger.info("Aligning with MCCC")
+
         if parsed.pca:
             logger.info("Aligning with PCA")
-        if not (parsed.pca or parsed.mccc):
+
+        if not (parsed.pca or parsed.mccc) and not parsed.manual:
             logger.info("Aligning with MCCC and PCA")
-            parsed.pca = True
             parsed.mccc = True
-        kwargs.update(
-            dict(do_pca=parsed.pca, do_mccc=parsed.mccc, do_cc=not (parsed.nocc))
+            parsed.pca = True
+
+        if parsed.manual and parsed.mccc:
+            logger.warning("Both manual and MCCC alignment requested.")
+            logger.warning("MCCC might override manual alignment.")
+
+        align_entry(
+            config,
+            parent,
+            n_align,
+            parsed.manual,
+            parsed.mccc,
+            parsed.pca,
+            parsed.overwrite,
+            not (parsed.nocc),
         )
+        return
 
     if parsed.mode == "exclude":
         exclude_entry(
