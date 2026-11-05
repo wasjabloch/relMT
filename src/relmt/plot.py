@@ -1097,12 +1097,20 @@ def mt_matrix(
     ----------
     mtd:
         Dictionary holding the moment tensors
-    ax:
-        Plot into existing axes
     highlight:
         Highlight these moment tensors
+    names:
+        Name to dislplay per event number
+    values:
+        Value that determines T-quadrant colour
+    valuename:
+        Name of the value for colorbar label
+    cmap:
+        Color map to colour value by
     overlay_dc_at:
         Overlay a double couple beachball if DC fraction is at least this large
+    ax:
+        Plot into existing axes
 
     Return
     ------
