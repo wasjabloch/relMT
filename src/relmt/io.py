@@ -795,10 +795,6 @@ def save_mt_result_summary(
         ),
         np.asarray([misfits.get(evn, np.nan) for evn in event_ids], dtype=float),
         np.asarray([correlations.get(evn, np.nan) for evn in event_ids], dtype=float),
-        np.asarray([synmisfits.get(evn, np.nan) for evn in event_ids], dtype=float),
-        np.asarray(
-            [syncorrelations.get(evn, np.nan) for evn in event_ids], dtype=float
-        ),
         np.asarray([residual_rms.get(evn, np.nan) for evn in event_ids], dtype=float),
         np.asarray(
             [weighted_residual_rms.get(evn, np.nan) for evn in event_ids], dtype=float
