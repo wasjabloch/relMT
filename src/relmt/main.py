@@ -1565,6 +1565,8 @@ def solve_entry(
         for evn in relmts
     }
 
+    synmedmiss = {}
+    synavccs = {}
     if do_predict:
         # Average misfits and correlation coefficients
         misps, ccps = np.array(
