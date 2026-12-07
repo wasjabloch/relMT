@@ -53,12 +53,12 @@ def _gauss(n: int, sig: float, de: float):
 
 def dB(ratio: float | np.ndarray) -> float | np.ndarray:
     """Ratio expressed in decibel"""
-    return 10 * np.log10(ratio)
+    return 20 * np.log10(ratio)
 
 
 def fraction(db: float | np.ndarray) -> float | np.ndarray:
     """Ratio in decibel expressed as fraction"""
-    return 10 ** (db / 10)
+    return 10 ** (db / 20)
 
 
 def make_wavelet(
