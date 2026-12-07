@@ -680,6 +680,13 @@ def run(
             **header.kwargs(signal.shift_3d),
         )
 
+        # Compute 2-D representation to compute CCs
+        wvmat_cc = utils.concat_components(
+            signal.demean_filter_window(
+                arr_shift, **header.kwargs(signal.demean_filter_window)
+            )
+        )
+
     # We are saving a numpy array, not matlab
     header["matlab_variable"] = None
 
