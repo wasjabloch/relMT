@@ -1615,7 +1615,7 @@ def solve_entry(
         )
 
         # Compute bootstrap parameters
-        boot_mom = mt.norm_rms(bootmts, relmts)
+        boot_mom = mt.residual_rms(bootmts, relmts)
         boot_kag = mt.kagan_rms(bootmts, relmts)
         boot_sca = mt.scalar_product_rms(bootmts, relmts)
     else:
