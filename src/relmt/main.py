@@ -2322,10 +2322,11 @@ def make_parser() -> ArgumentParser:
     solve_p.add_argument(*option["overwrite"][0], **option["overwrite"][1])
     solve_p.add_argument(
         "--predict",
-        action="store_true",
+        "-p",
+        type=int,
         help=(
             "Predict relative amplitudes of the solution and compute "
-            "prediction misfits"
+            "prediction misfits relative to given alignment iteration."
         ),
     )
 
@@ -2520,7 +2521,13 @@ def main(args=None):
     # Convert parsers to function kwargs
     kwargs = dict(directory=parent)
     if parsed.mode == "solve":
-        kwargs.update(dict(iteration=n_align, do_predict=parsed.predict))
+        do_predict = False
+        n_align = 0
+        if parsed.predict is not None:
+            n_align = parsed.predict
+            do_predict = True
+        solve_entry(config, parent, do_predict, n_align)
+        return
 
     if parsed.mode == "amplitude" or parsed.mode == "align":
         kwargs.update(dict(iteration=n_align, overwrite=overwrite))
