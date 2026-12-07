@@ -209,7 +209,14 @@ def s_radiation(
 def norm_rms(
     mt_list: list[core.MT] | dict[int, list[core.MT]], mt_true: core.MT | None = None
 ) -> float | dict[int, float]:
-    """Normalized RMS misfit of MTs
+    logger.warning("norm_rms is deprecated. Use residual_rms instead.")
+    return residual_rms(mt_list, mt_true)
+
+
+def residual_rms(
+    mt_list: list[core.MT] | dict[int, list[core.MT]], mt_true: core.MT | None = None
+) -> float | dict[int, float]:
+    """Normalized MT residual RMS misfit of MTs
 
     Parameters
     ----------
@@ -229,7 +236,7 @@ def norm_rms(
             # Reutrn the mt_true value on any input
             mt_true = defaultdict(lambda _: mt_true)
 
-        return {evn: norm_rms(mtl, mt_true[evn]) for evn, mtl in mt_list.items()}
+        return {evn: residual_rms(mtl, mt_true[evn]) for evn, mtl in mt_list.items()}
 
     mt_array = np.array(mt_list)
 
