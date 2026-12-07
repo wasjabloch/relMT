@@ -28,7 +28,6 @@ import math
 from collections import defaultdict
 from relmt import core, ls
 
-
 logger = core.register_logger(__name__)
 
 
@@ -277,7 +276,7 @@ def kagan_rms(
 
     kagans = np.array([kagan_angle(mean, this) for this in mt_array])
 
-    return np.sqrt(np.sum(kagans**2) / mt_array.size)
+    return np.sqrt(np.sum(kagans**2) / len(kagans))
 
 
 def scalar_product_rms(
@@ -316,7 +315,7 @@ def scalar_product_rms(
 
     scaps = np.array([norm_scalar_product(mean, this) for this in mt_array])
 
-    return np.sqrt(np.sum(scaps**2) / mt_array.size)
+    return np.sqrt(np.sum(scaps**2) / len(scaps))
 
 
 _pbt2tpb = np.array(((0.0, 0.0, 1.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)))
