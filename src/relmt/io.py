@@ -738,6 +738,149 @@ def save_amplitudes(
         fid.write(out)
 
 
+_MT_RESULT_SUMMARY_HEADERS = [
+    "#   Event",
+    "           nn",
+    "           ee",
+    "           dd",
+    "           ne",
+    "           nd",
+    "           ed",
+    "       North",
+    "        East",
+    "       Depth",
+    "              Time",
+    "   Ml",
+    "   Mw",
+    "Gap1",
+    "Gap2",
+    "  P-links",
+    "  S-links",
+    "  Misfit",
+    "Correlation",
+    "PredMisfit",
+    "PredCorrelation",
+    "ResidualRMS",
+    "WghtResdRMS",
+    "AmplitudeRMS",
+    "BootScalProd",
+    "BootKagan",
+    "BootDiff",
+]
+
+_MT_RESULT_SUMMARY_FORMATTERS = (
+    "%9.0f %13.6e %13.6e %13.6e %13.6e %13.6e %13.6e %12.3f %12.3f %12.3f "
+    "%18.6f %5.2f %5.2f %4.0f %4.0f %9.0f %9.0f %8.4f %11.5f %10.4f %15.5f %11.5e %11.5e "
+    "%12.6e %12.6f %9.2f %10.6f"
+).split()
+
+
+def make_mt_result_summary(
+    event_dict: dict[int, core.Event],
+    mt_dict: dict[int, core.MT],
+    gaps: dict[int, np.ndarray] = {},
+    links: dict[int, tuple[int, int]] = {},
+    misfits: dict[int, float] = {},
+    correlations: dict[int, float] = {},
+    synmisfits: dict[int, float] = {},
+    syncorrelations: dict[int, float] = {},
+    residual_rms: dict[int, float] = {},
+    weighted_residual_rms: dict[int, float] = {},
+    amplitude_rms: dict[int, float] = {},
+    bootstrap_scalar_product: dict[int, float] = {},
+    bootstrap_kagan: dict[int, float] = {},
+    bootstrap_rms: dict[int, float] = {},
+) -> np.ndarray:
+    """Combine moment tensors and event data into a summary array.
+
+    One row is returned for each event in ``event_dict``. Event names are not
+    included in the array; the result contains numeric event identifiers and
+    values in the following column order:
+
+    ``Event, nn, ee, dd, ne, nd, ed, North, East, Depth, Time, Ml, Mw,
+    Gap1, Gap2, P-links, S-links, Misfit, Correlation, PredMisfit,
+    PredCorrelation, ResidualRMS, WghtResdRMS, AmplitudeRMS,
+    BootScalProd, BootKagan, BootMoment``.
+
+    Parameters
+    ----------
+    event_dict:
+        Mapping of event identifiers to :class:`relmt.core.Event` objects.
+        Its insertion order determines the row order.
+    mt_dict:
+        Moment tensor dictionary
+    gaps:
+        EventID to azimuthal-gap arrays.
+    links:
+        EventID to ``(P-links, S-links)`` tuples.
+    misfits:
+        EventID to observed-data misfit values.
+    correlations:
+        EventID to observed-data correlation values.
+    synmisfits:
+        EventID to predicted-data misfit values.
+    syncorrelations:
+        EventID to predicted-data correlation values.
+    residual_rms:
+        EventID to residual RMS values.
+    weighted_residual_rms:
+        EventID to weighted residual RMS values.
+    amplitude_rms:
+        EventID to amplitude RMS values.
+    bootstrap_scalar_product:
+        EventID to bootstrap scalar-product RMS values.
+    bootstrap_kagan:
+        EventID to bootstrap Kagan-angle RMS values.
+    bootstrap_rms:
+        EventID to bootstrap moment residual RMS values.
+
+    Returns
+    -------
+    summary: numpy.ndarray
+        Two-dimensional float array with shape ``(n_events, 27)``. Missing
+        values for optional dictionaries are `nan`.
+
+    Notes
+    -----
+    ``Ml`` is the catalog magnitude from ``event_dict``. ``Mw`` is relative
+    moment magnitude
+    """
+
+    evd = event_dict
+
+    summary = np.array(
+        [
+            (
+                evn,
+                *(mt_dict[evn]),
+                evd[evn].north,
+                evd[evn].east,
+                evd[evn].depth,
+                evd[evn].time,
+                evd[evn].mag,
+                mt.magnitude_of_moment(mt.moment_of_vector(mt_dict[evn])),
+                gaps.get(evn, [np.nan])[0],
+                (gaps.get(evn, [np.nan])[1] if len(gaps.get(evn, [])) > 1 else np.nan),
+                links.get(evn, [np.nan])[0],
+                links.get(evn, [np.nan, np.nan])[1],
+                misfits.get(evn, np.nan),
+                correlations.get(evn, np.nan),
+                synmisfits.get(evn, np.nan),
+                syncorrelations.get(evn, np.nan),
+                residual_rms.get(evn, np.nan),
+                weighted_residual_rms.get(evn, np.nan),
+                amplitude_rms.get(evn, np.nan),
+                bootstrap_scalar_product.get(evn, np.nan),
+                bootstrap_kagan.get(evn, np.nan),
+                bootstrap_rms.get(evn, np.nan),
+            )
+            for evn in evd
+        ],
+    )
+
+    return summary
+
+
 def save_mt_result_summary(
     filename: str | Path,
     event_dict: dict[int, core.Event],
@@ -755,186 +898,31 @@ def save_mt_result_summary(
     bootstrap_kagan: dict[int, float] = {},
     bootstrap_rms: dict[int, float] = {},
 ):
-    """Combine moment tensor dictionary and event table and write out result table"""
+    """Build and write a summary table of moment tensors and event data."""
 
-    evd = event_dict
-    event_ids = list(mt_dict)
-    moment_tensors = np.asarray(list(mt_dict.values()))
-    if moment_tensors.ndim != 2 or moment_tensors.shape[1] != 6:
-        raise ValueError("Moment tensor values must form a 2D array with 6 columns")
-
-    arrays = [np.asarray(event_ids)]
-    arrays.extend(moment_tensors[:, idx] for idx in range(moment_tensors.shape[1]))
-    arrays.append(np.asarray([evd[evn].name for evn in event_ids]))
-
-    scalar_columns = [
-        np.asarray([evd[evn].north for evn in event_ids], dtype=float),
-        np.asarray([evd[evn].east for evn in event_ids], dtype=float),
-        np.asarray([evd[evn].depth for evn in event_ids], dtype=float),
-        np.asarray([evd[evn].time for evn in event_ids], dtype=float),
-        np.asarray([evd[evn].mag for evn in event_ids], dtype=float),
-        np.asarray(
-            [
-                mt.magnitude_of_moment(mt.moment_of_vector(mt_dict[evn]))
-                for evn in event_ids
-            ],
-            dtype=float,
-        ),
-        np.asarray([gaps.get(evn, [np.nan])[0] for evn in event_ids], dtype=float),
-        np.asarray(
-            [
-                gaps.get(evn, [np.nan])[1] if len(gaps.get(evn, [])) > 1 else np.nan
-                for evn in event_ids
-            ],
-            dtype=float,
-        ),
-        np.asarray(
-            [float(links.get(evn, [np.nan])[0]) for evn in event_ids], dtype=float
-        ),
-        np.asarray(
-            [float(links.get(evn, [np.nan, np.nan])[1]) for evn in event_ids],
-            dtype=float,
-        ),
-        np.asarray([misfits.get(evn, np.nan) for evn in event_ids], dtype=float),
-        np.asarray([correlations.get(evn, np.nan) for evn in event_ids], dtype=float),
-        np.asarray([synmisfits.get(evn, np.nan) for evn in event_ids], dtype=float),
-        np.asarray(
-            [syncorrelations.get(evn, np.nan) for evn in event_ids], dtype=float
-        ),
-        np.asarray([residual_rms.get(evn, np.nan) for evn in event_ids], dtype=float),
-        np.asarray(
-            [weighted_residual_rms.get(evn, np.nan) for evn in event_ids], dtype=float
-        ),
-        np.asarray([amplitude_rms.get(evn, np.nan) for evn in event_ids], dtype=float),
-        np.asarray(
-            [bootstrap_scalar_product.get(evn, np.nan) for evn in event_ids],
-            dtype=float,
-        ),
-        np.asarray(
-            [bootstrap_kagan.get(evn, np.nan) for evn in event_ids], dtype=float
-        ),
-        np.asarray([bootstrap_rms.get(evn, np.nan) for evn in event_ids], dtype=float),
-    ]
-    arrays.extend(scalar_columns)
-
-    headers = [
-        "#   Event",
-        "           nn",
-        "           ee",
-        "           dd",
-        "           ne",
-        "           nd",
-        "           ed",
-        "                Name",
-        "       North",
-        "        East",
-        "       Depth",
-        "              Time",
-        "   Ml",
-        "   Mw",
-        "Gap1",
-        "Gap2",
-        "  P-links",
-        "  S-links",
-        "  Misfit",
-        "Correlation",
-        "PredMisfit",
-        "PredCorrelation",
-        "ResidualRMS",
-        "WghtResdRMS",
-        "AmplitudeRMS",
-        "BootScalProd",
-        "BootKagan",
-        "BootMoment",
-    ]
-
-    fmts = (
-        "%9s %13.6e %13.6e %13.6e %13.6e %13.6e %13.6e %20s %12.3f %12.3f %12.3f "
-        "%18.6f %5.2f %5.2f %4.0f %4.0f %9.0f %9.0f %8.4f %11.5f %10.4f %15.5f %11.5e %11.5e "
-        "%12.6e %12.6f %9.2f %10.6f"
-    ).split()
-
-    write_formatted_table(arrays, fmts, headers, filename)
-
-
-def write_formatted_table(
-    arrays: list[np.ndarray],
-    formatters: list[str],
-    headers: list[str],
-    outfile: str,
-    delim=" ",
-):
-    """
-    Write a mixed-type table to a text file.
-
-    Parameters
-    ----------
-    arrays:
-        Each array is one column; all must have the same length and be of
-        `dtype` `int`, `float` or `str`-like
-    formatters:
-        A printf-style format specifier for each column, e.g. ['%s','%.2f','%04d'].
-    headers:
-        Column names, same length as arrays. Will be joined with `delim`
-    outfile:
-        Path to write, or an already-open file handle.
-    delim:
-        Field delimiter.
-    """
-
-    ncols = len(arrays)
-    if not (len(formatters) == ncols == len(headers)):
-        msg = "'arrays', 'formatters' and 'headers' must all have the same length"
-        raise ValueError(msg)
-
-    # Normalize inputs and ensure all arrays are 1D and the same length.
-    normalized_arrays = []
-    lengths = []
-    for arr in arrays:
-        arr = np.asarray(arr)
-        if arr.ndim != 1:
-            raise ValueError("All arrays must be one-dimensional")
-        normalized_arrays.append(arr)
-        lengths.append(arr.shape[0])
-
-    if len({*lengths}) != 1:
-        raise ValueError("All arrays must have the same number of rows")
-    nrows = lengths[0]
-
-    # Create a structured array for output
-    dtype_fields = []
-    proc_cols = []
-
-    for idx, arr in enumerate(normalized_arrays):
-        fmt = formatters[idx]
-        field_name = f"f{idx}"
-
-        # Treat anything with '%s' or non-numeric dtype as a string column.
-        if fmt.endswith("s") or arr.dtype.kind in ("U", "S", "O"):
-            col_str = arr.astype(str)
-            maxlen = max((len(x) for x in col_str), default=1)
-            dtype_fields.append((field_name, f"<U{maxlen}"))
-            proc_cols.append(col_str)
-        else:
-            if arr.dtype.kind not in ("i", "u", "f"):
-                arr = arr.astype(float)
-            dtype_fields.append((field_name, arr.dtype))
-            proc_cols.append(arr)
-
-    # Build the structured array column-wise. Newer NumPy versions can raise
-    # "ValueError: setting an array element with a sequence" when constructing
-    # directly from row tuples for mixed dtypes.
-    dtypes = np.dtype(dtype_fields)
-    structured_arr = np.empty(nrows, dtype=dtypes)
-    for idx, col in enumerate(proc_cols):
-        structured_arr[f"f{idx}"] = col
+    summary = make_mt_result_summary(
+        event_dict,
+        mt_dict,
+        gaps,
+        links,
+        misfits,
+        correlations,
+        synmisfits,
+        syncorrelations,
+        residual_rms,
+        weighted_residual_rms,
+        amplitude_rms,
+        bootstrap_scalar_product,
+        bootstrap_kagan,
+        bootstrap_rms,
+    )
 
     np.savetxt(
-        outfile,
-        structured_arr,
-        fmt=formatters,
-        delimiter=delim,
-        header=delim.join(headers),
+        filename,
+        summary,
+        fmt=_MT_RESULT_SUMMARY_FORMATTERS,
+        delimiter=" ",
+        header=" ".join(_MT_RESULT_SUMMARY_HEADERS),
         comments="",  # no leading '#' on header
     )
 

@@ -727,7 +727,27 @@ def test_save_mt_result_summary():
     mis = corr = mom_rms = amp_rms = {0: 0.5}
     gaps = links = {0: (1, 2)}
 
+    summary = io.make_mt_result_summary(
+        evd, mtd, gaps, links, mis, corr, mom_rms, amp_rms
+    )
+
+    assert summary.shape == (2, 27)
+    assert summary[:, 0].tolist() == [0, 1]
+    # assert summary["f7"].tolist() == ["EV0", "EV1"]
+    assert summary[0, 13] == 1
+    assert np.isnan(summary[1, 13])
+    assert summary[0, 17] == 0.5
+    assert np.isnan(summary[1, 17])
+
     with tempfile.NamedTemporaryFile("w") as fid:
         io.save_mt_result_summary(
             fid.name, evd, mtd, gaps, links, mis, corr, mom_rms, amp_rms
         )
+        fid.flush()
+        with open(fid.name) as summary_file:
+            lines = summary_file.readlines()
+
+    assert len(lines) == 3
+    assert lines[0].startswith("#   Event")
+    assert lines[1].split()[0] == "0"
+    assert lines[2].split()[0] == "1"
