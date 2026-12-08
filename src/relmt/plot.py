@@ -441,6 +441,192 @@ def s_reconstruction(
     return ax
 
 
+def plunge_distance(
+    phase_dict: dict[str, core.Phase],
+    event_dict: dict[int, core.Event],
+    station_dict: dict[str, core.Station],
+    highlight: list[int] | None = None,
+    ax: Axes | None = None,
+    scatter_kwargs: dict | None = None,
+) -> Axes:
+    """Plot phase azimuth and ray take-off plunge against station distance.
+
+    Panel one shows station azimuth and distance order. Panel two shows plunge
+    against epicentral distance.
+
+    Created by Open AI Codex.
+
+    Parameters
+    ----------
+    phase_dict:
+        Phase identifiers mapped to phase observations. All supplied phases are
+        plotted; filter this dictionary first to select stations, events or
+        phase types.
+    event_dict:
+        Event indices mapped to events, with coordinates and depth in meters.
+    station_dict:
+        Station codes mapped to stations, with coordinates in meters.
+    highlight:
+        Event indices to highlight with distinct outlines and legend entries.
+        Any observed event can be highlighted.
+    ax:
+        Plot plunge into this axis and add a polar panel to its left within the
+        same subplot. If `None`, create a figure containing both panels.
+    scatter_kwargs:
+        Additional keyword arguments passed to :meth:`matplotlib.axes.Axes.scatter`
+        for both point clouds, for example ``cmap``, ``vmin``, ``vmax`` or ``s``.
+
+    Returns
+    -------
+    Axis containing the plunge-distance plot. Its figure also contains the
+    polar panel and a shared colorbar showing event depth in kilometers.
+    """
+
+    if not phase_dict:
+        raise ValueError("'phase_dict' must not be empty")
+
+    phids = [core.split_phaseid(pid) for pid in phase_dict]
+    evids = np.array([iev for iev, _, _ in phids])
+    stas = np.array([sta for _, sta, _ in phids])
+    dists = (
+        np.array(
+            [
+                utils.cartesian_distance(
+                    event_dict[iev].north,
+                    event_dict[iev].east,
+                    0,
+                    station_dict[sta].north,
+                    station_dict[sta].east,
+                    0,
+                )
+                for iev, sta, _ in phids
+            ]
+        )
+        * 1e-3
+    )
+    plus = np.array([phase.plunge for phase in phase_dict.values()])
+    fiplus = plus[np.isfinite(plus)]
+    if not fiplus.size:
+        raise ValueError("'phase_dict' must contain at least one finite plunge angle")
+    plu_min, plu_max = fiplus.min(), fiplus.max()
+    pad = max(0.2 * (plu_max - plu_min), 1.0)
+    azis = np.radians([phase.azimuth for phase in phase_dict.values()])
+    deps = np.array([event_dict[iev].depth for iev in evids]) * 1e-3
+
+    cntrs = {
+        sta: (dists[stas == sta].mean(), plus[stas == sta].mean())
+        for sta in np.unique(stas)
+    }
+    sorder = sorted(cntrs, key=lambda sta: cntrs[sta][0])
+    ndist = {sta: i + 1 for i, sta in enumerate(sorder)}
+    radii = np.array([ndist[sta] for sta in stas])
+
+    if ax is None:
+        fig = plt.figure(figsize=(13, 4), layout="constrained")
+        grid = fig.add_gridspec(1, 2, width_ratios=(1, 2))
+        pax = fig.add_subplot(grid[0, 0], projection="polar")
+        ax = fig.add_subplot(grid[0, 1])
+    else:
+        spec = ax.get_subplotspec()
+        if spec is not None:
+            grid = spec.subgridspec(1, 2, width_ratios=(1, 2))
+            ax.set_subplotspec(grid[0, 1])
+            pax = ax.figure.add_subplot(grid[0, 0], projection="polar")
+        else:
+            left, bottom, width, height = ax.get_position().bounds
+            ax.set_position((left + 0.4 * width, bottom, 0.6 * width, height))
+            pax = ax.figure.add_axes(
+                (left, bottom, 0.3 * width, height), projection="polar"
+            )
+
+    scatter_defaults = {"s": 5, "c": deps, "cmap": "YlOrBr"}
+    if scatter_kwargs is not None:
+        scatter_defaults.update(scatter_kwargs)
+    pts = ax.scatter(dists, plus, **scatter_defaults)
+    ppts = pax.scatter(azis, radii, **scatter_defaults)
+    ppts.set_norm(pts.norm)
+
+    if highlight is not None:
+        cols = plt.cm.tab10(np.linspace(0, 1, len(highlight)))
+        for iev, col in zip(highlight, cols):
+            selected = evids == iev
+            if not np.any(selected):
+                logger.warning(
+                    f"Event {iev} has no phase observations. Cannot highlight."
+                )
+                continue
+            for panel, xs, ys in (
+                (ax, dists, plus),
+                (pax, azis, radii),
+            ):
+                panel.scatter(
+                    xs[selected],
+                    ys[selected],
+                    s=30,
+                    edgecolors=col,
+                    facecolors="none",
+                    linewidths=1.5,
+                    zorder=3,
+                    label=str(iev),
+                )
+        if ax.get_legend_handles_labels()[0]:
+            ax.legend(
+                title="Event",
+                loc="lower center",
+                bbox_to_anchor=(0.5, 1.02),
+                ncols=len(highlight),
+                frameon=False,
+            )
+
+    itop = (len(sorder) + 1) // 2
+    for i, sta in enumerate(sorder):
+        top = i < itop
+        row_count = itop if top else len(sorder) - itop
+        row_index = i if top else i - itop
+        label_x = 0.5 if row_count == 1 else 0.05 + 0.9 * row_index / (row_count - 1)
+        ax.annotate(
+            sta,
+            xy=cntrs[sta],
+            xytext=(label_x, 0.96 if top else 0.04),
+            textcoords="axes fraction",
+            ha="center",
+            va="top" if top else "bottom",
+            fontsize="small",
+            arrowprops={"arrowstyle": "->", "color": "0.4", "lw": 0.7, "shrinkB": 0},
+        )
+        angles = azis[stas == sta]
+        mean_azimuth = np.arctan2(np.sin(angles).mean(), np.cos(angles).mean())
+        pax.annotate(
+            sta,
+            xy=(mean_azimuth, ndist[sta]),
+            xytext=(12 * np.sin(mean_azimuth), 12 * np.cos(mean_azimuth)),
+            textcoords="offset points",
+            ha="left" if np.sin(mean_azimuth) >= 0 else "right",
+            va="center",
+            fontsize="small",
+            arrowprops={"arrowstyle": "->", "color": "0.4", "lw": 0.7, "shrinkB": 0},
+        )
+
+    pax.set_theta_zero_location("N")
+    pax.set_theta_direction(-1)
+    pax.set_ylim(0, len(sorder) + 1)
+    pax.set_yticks(np.arange(1, len(sorder) + 1, max(1, (len(sorder) + 4) // 5)))
+    pax.set_xlabel("Station distance index")
+    pax.set_title("Phase azimuth")
+
+    cbar = ax.figure.colorbar(pts, ax=ax, pad=0.02)
+    cbar.set_label("Event depth (km)")
+    cbar.ax.invert_yaxis()
+
+    ax.spines[["top", "right", "bottom"]].set_visible(False)
+    ax.axhline(0, color="black", zorder=-5, linewidth=0.5)
+    ax.set_xlabel("Station-Event epicenter distance (km)")
+    ax.set_ylabel("Ray take-off plunge (°)")
+    ax.set_ylim((plu_max + pad, plu_min - pad))
+
+    return ax
+
+
 def amplitude_connections(
     amplitudes: list[core.P_Amplitude_Ratio] | list[core.S_Amplitude_Ratios],
     s_amplitudes: list[core.S_Amplitude_Ratios] | None = None,
@@ -911,12 +1097,20 @@ def mt_matrix(
     ----------
     mtd:
         Dictionary holding the moment tensors
-    ax:
-        Plot into existing axes
     highlight:
         Highlight these moment tensors
+    names:
+        Name to dislplay per event number
+    values:
+        Value that determines T-quadrant colour
+    valuename:
+        Name of the value for colorbar label
+    cmap:
+        Color map to colour value by
     overlay_dc_at:
         Overlay a double couple beachball if DC fraction is at least this large
+    ax:
+        Plot into existing axes
 
     Return
     ------
@@ -1360,9 +1554,15 @@ def alignment(
         for refev in highlight_events:
             if refev in sevl:
                 iev = sevl.index(refev)
+
+                # Highlight retained events differntly
+                color = "red"
+                if refev in hdr["keep_events"]:
+                    color = "green"
+
                 for iax in hlaxs:
                     ax = axs[iax]
-                    ax.axhline(iev, color="red", zorder=0)
+                    ax.axhline(iev, color=color, zorder=0)
             else:
                 logger.warning(f"Event {refev} not in file. Cannot highlight.")
 

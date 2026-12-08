@@ -27,7 +27,7 @@ import numpy as np
 from scipy.signal import bessel, butter, lfilter, filtfilt
 import scipy.fft as fft
 from typing import Iterable
-from relmt import utils, core, align, extra, qc
+from relmt import utils, core, align, extra, qc, io
 
 logger = core.register_logger(__name__)
 
@@ -53,12 +53,12 @@ def _gauss(n: int, sig: float, de: float):
 
 def dB(ratio: float | np.ndarray) -> float | np.ndarray:
     """Ratio expressed in decibel"""
-    return 10 * np.log10(ratio)
+    return 20 * np.log10(ratio)
 
 
 def fraction(db: float | np.ndarray) -> float | np.ndarray:
     """Ratio in decibel expressed as fraction"""
-    return 10 ** (db / 10)
+    return 10 ** (db / 20)
 
 
 def make_wavelet(
@@ -288,6 +288,33 @@ def shift(mtx: np.ndarray, dt: np.ndarray, sampling_rate: float) -> np.ndarray:
     return sfn
 
 
+def shift_from_dict(
+    arr: np.ndarray, shiftd: dict[int:float], sampling_rate: float, events_: list
+) -> np.ndarray:
+    """
+    Shift a waveform matrix using manual time shifts from a file.
+
+    Parameters
+    ----------
+    arr:
+        Waveform array, with time aligned along last axis
+    shiftd:
+        Dictionary mapping event IDs to manual time shifts
+    sampling_rate:
+        Sampling rate (Hertz)
+    events_:
+        List of event IDs for which to apply shifts
+
+    Returns
+    -------
+    out:
+        Shifted seismogram section
+    """
+
+    dt = np.array([shiftd.get(event, 0) for event in events_])
+    return shift_3d(arr, dt, sampling_rate)
+
+
 # @core._doc_config_args
 def cosine_taper(
     arr: np.ndarray,
@@ -474,20 +501,27 @@ def choose_passband(
     if any(~np.isfinite([hpas, lpas])):
         return None, None
 
-    # Positive strict, negative not strict
-    strict = bool(np.sign(min_dynamic_range) + 1)
-
-    if (dr := dB(lpas / hpas)) < abs(min_dynamic_range) and strict:
-        msg = "Dynamic range of {:.3g} below positive threshold.".format(dr)
-        msg += "Returning `None`"
-        logger.debug(msg)
+    if (hpas <= 0) or (lpas <= 0):
         return None, None
 
-    elif dr < abs(min_dynamic_range) and not strict:
-        msg = "Dynamic range of {:.3g} below absolute negative threshold.".format(dr)
-        msg += "Relaxing highpass."
-        logger.debug(msg)
-        hpas = lpas / 10 ** (abs(min_dynamic_range) / 10)
+    if hpas >= lpas and min_dynamic_range is None:
+        return None, None
+
+    if min_dynamic_range is not None:
+        # Positive strict, negative not strict
+        strict = bool(np.sign(min_dynamic_range) + 1)
+
+        if (dr := dB(lpas / hpas)) < abs(min_dynamic_range) and strict:
+            msg = f"Dynamic range of {dr:.3g} below positive threshold."
+            msg += "Returning `None`"
+            logger.debug(msg)
+            return None, None
+
+        elif dr < abs(min_dynamic_range) and not strict:
+            msg = f"Dynamic range of {dr:.3g} below absolute negative threshold."
+            msg += "Relaxing highpass."
+            logger.debug(msg)
+            hpas = lpas / 10 ** (abs(min_dynamic_range) / 10)
 
     return hpas, lpas
 
@@ -934,7 +968,6 @@ def phase_passbands(
     auto_lowpass_stressdrop_range: tuple[float, float] = [1.0e6, 1.0e6],
     auto_lowpass_vs: float = 4000,
     auto_bandpass_snr_target: float | None = None,
-    constrained: bool = False,
 ) -> dict[str, list[float]]:
     """Compute the bandpass filter corners for a waveform array.
 
@@ -999,9 +1032,6 @@ def phase_passbands(
         Minimum signal-to-noise ratio (dB) to consider when optimizing the
         bandpass filter corners. If None, no optimization is applied and the
         default corners are returned.
-    constrained:
-        Use constraints on high- and lowpass from 'hdr' variables
-        `min_amp_highpass` and `max_amp_lowpass`.
 
     Returns
     -------
@@ -1018,10 +1048,17 @@ def phase_passbands(
 
     pha = hdr["phase"]
     sta = hdr["station"]
+    mihpas = hdr["min_amp_highpass"]
+    malpas = hdr["max_amp_lowpass"]
 
     logger.debug(
         f"Computing bandpasses for {len(evns)} events at station {sta}, phase {pha}"
     )
+
+    if mihpas is not None:
+        logger.debug(f"Using minimum highpass from header: {mihpas}")
+    if malpas is not None:
+        logger.debug(f"Using maximum lowpass from header: {malpas}")
 
     # Allow at least user defined period durations within window
     fwin = auto_highpass_periods / (hdr["phase_end"] - hdr["phase_start"])
@@ -1092,10 +1129,13 @@ def phase_passbands(
         hpas = min(fwin, fnyq)
         lpas = min(fc, fnyq)
 
-        if constrained:
-            # Constrain by hdr variables
-            hpas = max(hpas, hdr["min_amp_highpass"] or 0)
-            lpas = min(lpas, hdr["max_amp_lowpass"] or np.inf)
+        if mihpas is not None:
+            hpas = max(hpas, mihpas)
+            hpas = min(hpas, fnyq)
+
+        if malpas is not None:
+            lpas = min(lpas, malpas)
+            lpas = min(fc, lpas)
 
         if auto_bandpass_snr_target is not None and hpas < lpas:
             # Try to optimize bandpass within range

@@ -28,7 +28,6 @@ import math
 from collections import defaultdict
 from relmt import core, ls
 
-
 logger = core.register_logger(__name__)
 
 
@@ -210,7 +209,14 @@ def s_radiation(
 def norm_rms(
     mt_list: list[core.MT] | dict[int, list[core.MT]], mt_true: core.MT | None = None
 ) -> float | dict[int, float]:
-    """Normalized RMS misfit of MTs
+    logger.warning("norm_rms is deprecated. Use residual_rms instead.")
+    return residual_rms(mt_list, mt_true)
+
+
+def residual_rms(
+    mt_list: list[core.MT] | dict[int, list[core.MT]], mt_true: core.MT | None = None
+) -> float | dict[int, float]:
+    """Normalized MT residual RMS misfit of MTs
 
     Parameters
     ----------
@@ -230,7 +236,7 @@ def norm_rms(
             # Reutrn the mt_true value on any input
             mt_true = defaultdict(lambda _: mt_true)
 
-        return {evn: norm_rms(mtl, mt_true[evn]) for evn, mtl in mt_list.items()}
+        return {evn: residual_rms(mtl, mt_true[evn]) for evn, mtl in mt_list.items()}
 
     mt_array = np.array(mt_list)
 
@@ -277,7 +283,7 @@ def kagan_rms(
 
     kagans = np.array([kagan_angle(mean, this) for this in mt_array])
 
-    return np.sqrt(np.sum(kagans**2) / mt_array.size)
+    return np.sqrt(np.sum(kagans**2) / len(kagans))
 
 
 def scalar_product_rms(
@@ -316,7 +322,7 @@ def scalar_product_rms(
 
     scaps = np.array([norm_scalar_product(mean, this) for this in mt_array])
 
-    return np.sqrt(np.sum(scaps**2) / mt_array.size)
+    return np.sqrt(np.sum(scaps**2) / len(scaps))
 
 
 _pbt2tpb = np.array(((0.0, 0.0, 1.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)))

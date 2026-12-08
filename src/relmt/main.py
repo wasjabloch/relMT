@@ -35,6 +35,7 @@ import multiprocessing as mp
 from multiprocessing import shared_memory as sm
 from argparse import ArgumentParser, Namespace
 from collections import defaultdict
+from matplotlib.pyplot import close
 
 logger = core.register_logger(__name__)
 
@@ -43,9 +44,11 @@ def align_entry(
     config: core.Config,
     directory: Path = Path(),
     iteration: int = 0,
+    do_manual: bool = False,
     do_mccc: bool = True,
     do_pca: bool = True,
     overwrite: bool = False,
+    do_cc: bool = True,
 ) -> None:
     """
     Align waveform files and write results into next alignment directory.
@@ -63,20 +66,26 @@ def align_entry(
     iteration:
         Current alignment iteration number. `0`: read from 'data/', `>0` read from
         alignment iteration folder. Number parsed to the '--alignment' option.
+    do_manual:
+        Read manual time shifts from shift file. Activated by '--manual'
     do_mccc:
         Align by multi-channel cross-correlation. Activated by '--mccc'
     do_pca:
         Align by principal component analysis. Activated by '--pca'
     overwrite:
         Overwrite existing aligned waveform files. Activated by '--overwrite'
+    do_cc:
+        Compute correlation coefficients after MCCC alignment
     """
 
-    excl = io.read_exclude_files(config["exclude_files"])
+    excl = io.read_exclude_files(config["exclude_files"], directory)
 
     wvids = core.iterate_waveid(directory, iteration, excl)
 
+    # Create the target directory, if it does not exist.
+    core.make_aligndir(iteration + 1, directory)
+
     ncpu = config["ncpu"]
-    lag_times = config["lag_times"]
 
     # Initialize event dict, only load it when we combine nearest neighbors
     evd = {}
@@ -99,7 +108,7 @@ def align_entry(
             else:
                 continue  # Do not process when they exist
 
-        # Read the soure
+        # Read the source
         try:
             arr, hdr = io.read_waveform_array_header(*source)
         except FileNotFoundError:
@@ -143,6 +152,15 @@ def align_entry(
             logger.warning(f"Not enough events for {wvid}")
             continue
 
+        # Apply manual time shift first thing
+        if do_manual and hdr["manual_shift_file"] is not None:
+            shiftd = io.read_yaml(
+                directory / core.aligndir(iteration) / hdr["manual_shift_file"]
+            )
+            arr = signal.shift_from_dict(
+                arr, shiftd, **hdr.kwargs(signal.shift_from_dict)
+            )
+
         # Only parse valid events
         hdr["events_"] = list(np.array(hdr["events_"])[iin])
 
@@ -155,7 +173,14 @@ def align_entry(
 
         arr = arr[iin, :, :]
 
-        args.append((arr, hdr, dest, do_mccc, do_pca, combinations, lag_times))
+        args.append((arr, hdr, dest, do_mccc, do_pca, combinations, do_cc))
+
+    # Write a default header to the destination
+    hdrf = core.file("waveform_header", n_align=iteration + 1)
+    try:
+        core.Header().to_file(hdrf)
+    except FileExistsError:
+        logger.debug(f"{hdrf} exists. Will not overwrite.")
 
     if ncpu > 1:
         with mp.Pool(ncpu) as pool:
@@ -223,7 +248,7 @@ def exclude_entry(
     excl = core.exclude.copy()
 
     logger.info(f"Reading previous excludes from: {file}")
-    excl = io.read_exclude_files(file)
+    excl = io.read_exclude_files(file, directory)
 
     # Collect new excludes in this dictionary
     excludes = {"no_data": [], "snr": [], "cc": [], "ecn": []}
@@ -232,6 +257,7 @@ def exclude_entry(
 
         sta, pha = core.split_waveid(wvid)
 
+        # TODO: This should not be necessary any more with the new iterate_waveid
         try:
             arr, hdr = io.read_waveform_array_header(
                 sta,
@@ -242,6 +268,10 @@ def exclude_entry(
             continue
 
         events = np.array(hdr["events_"])
+
+        ikeep = np.full(events.shape, False)
+        if hdr["keep_events"] is not None:
+            ikeep = np.isin(events, hdr["keep_events"])
 
         # Boolean indices of events with no data
         ind = qc.index_nonzero_events(
@@ -258,7 +288,7 @@ def exclude_entry(
             snr = signal.signal_noise_ratio(
                 arr, **hdr.kwargs(signal.signal_noise_ratio)
             )
-            isnr = snr < minsnr
+            isnr = (snr < minsnr) & ~ikeep
             logger.debug(f"{wvid}: {sum(isnr)} traces with SNR < {minsnr}")
 
         icc = np.full_like(ind, False)
@@ -279,7 +309,7 @@ def exclude_entry(
                 )
                 _, _, cc, _ = signal.correlation_averages(mat, hdr["phase"], False)
 
-            icc = cc < mincc
+            icc = (cc < mincc) & ~ikeep
             logger.debug(f"{wvid}: {sum(icc)} traces with CC < {mincc}")
 
         iecn = np.full_like(ind, False)
@@ -288,7 +318,7 @@ def exclude_entry(
                 arr, **hdr.kwargs(signal.demean_filter_window)
             )
             ec_score = qc.expansion_coefficient_norm(arr, pha)
-            iecn = ec_score < minecn
+            iecn = (ec_score < minecn) & ~ikeep
             logger.debug(f"{wvid}: {sum(iecn)} traces with ECN < {minecn}")
 
         # Write the full phase ID to the exclude lists
@@ -357,6 +387,7 @@ def amplitude_entry(
         ampdir.mkdir()
 
     ncpu = config["ncpu"]
+    discard_misfit = config["discard_misfit"]
 
     try:
         evf = directory / config["event_file"]
@@ -371,10 +402,10 @@ def amplitude_entry(
         raise ValueError(f"Unknown 'amplitude_measure': {compare_method}. Exiting.")
 
     filter_method = config["amplitude_filter"]  # auto, manual, or fixed
-    if filter_method not in ["auto", "manual", "constrained"]:
+    if filter_method not in ["auto", "manual"]:
         raise ValueError(f"Unknown 'amplitude_filter': {filter_method}. Exiting.")
 
-    exclude = io.read_exclude_files(config["exclude_files"])
+    exclude = io.read_exclude_files(config["exclude_files"], directory)
 
     # Exclude some observations
     wvids = core.iterate_waveid(directory, iteration, exclude)
@@ -413,12 +444,8 @@ def amplitude_entry(
                 for evn in hdr["events_"]
             }
 
-    elif filter_method == "auto" or filter_method == "constrained":
+    elif filter_method == "auto":
         logger.info("Finding filter automatically")
-
-        constrained = filter_method == "constrained"
-        if constrained:
-            logger.info("Using constraints from header variables")
 
         # Read or compute bassbands
         bpf = core.file(
@@ -453,7 +480,6 @@ def amplitude_entry(
                     event_dict,
                     **config.kwargs(signal.phase_passbands),
                     exclude=exclude,
-                    constrained=constrained,
                 )
 
             io.save_yaml(bpf, pasbnds, format_bandpass=True)
@@ -644,6 +670,10 @@ def amplitude_entry(
     else:
         abA = result
 
+    # Discard large misfits
+    if discard_misfit is not None:
+        abA = [amp for amp in abA if amp.misfit < discard_misfit]
+
     abA = amp.sort_amplitudes(abA, event_dict, station_dict)
 
     io.save_amplitudes(
@@ -672,6 +702,10 @@ def amplitude_entry(
             abcB.extend(samplist)
     else:
         abcB = result
+
+    # Discard large misfits
+    if discard_misfit is not None:
+        abcB = [amp for amp in abcB if amp.misfit < discard_misfit]
 
     abcB = amp.sort_amplitudes(abcB, event_dict, station_dict)
 
@@ -730,7 +764,7 @@ def admit_entry(
     eq_batches = config["equation_batches"]
     keep_ev = config["keep_events"]
 
-    exclude = io.read_exclude_files(config["exclude_files"])
+    exclude = io.read_exclude_files(config["exclude_files"], directory)
 
     exclude_wvid = exclude["waveform"]
 
@@ -894,7 +928,28 @@ def admit_entry(
     # Make sure we don't have too many equations
     if max_s_equations is not None or max_p_equations is not None:
         max_p_equations = max_p_equations or len(pamps)
-        max_s_equations = max_s_equations or len(samps) * (int(two_s) + 1)
+
+        if max_s_equations is None:
+            # Use all S equations (count them double if desired)
+            max_s_equations = len(samps) * (int(two_s) + 1)
+
+        elif max_s_equations < 0:
+
+            # Interpret number of equations as factor of S equations
+            fac = abs(max_s_equations)
+            max_s_equations = len(pamps) * fac
+
+            logger.info(
+                f"Counting {len(pamps) * fac} S-equations, ({fac} times P-equations)"
+            )
+
+            # But if we do not have enough equations
+            if len(pamps) * fac > len(samps) * (int(two_s) + 1):
+                logger.warning(
+                    f"Not engouh S-observations available, falling back to maximum"
+                )
+                max_s_equations = len(samps) * (int(two_s) + 1)
+
         pamps, samps = qc.reduce_equations(
             pamps,
             samps,
@@ -982,8 +1037,12 @@ def admit_entry(
 
 
 def solve_entry(
-    config: core.Config, directory: Path = Path(), do_predict=False, iteration: int = 0
-) -> None:
+    config: core.Config,
+    directory: Path = Path(),
+    do_predict=False,
+    iteration: int = 0,
+    save_files: bool = True,
+) -> tuple[list[core.MT], np.ndarray]:
     """Construct linear system ans solve for moment tensors.
 
     This function is called when executing 'relmt solve' from the command line.
@@ -1003,6 +1062,8 @@ def solve_entry(
         Current alignment iteration number. `0`: read from 'data/', `>0` read from
         alignment iteration folder. Number parsed to the '--alignment' option.
         Only required when do_predict is `True`
+    save_files:
+        Write the results to disc.
     """
 
     # These values require a conscious choice
@@ -1207,8 +1268,11 @@ def solve_entry(
     # Invert and save results
     m, residuals = ls.solve_lsmr(A, b, ev_scale)
 
-    rms = np.sum(residuals**2) / len(residuals)
-    wrms = np.sum((residuals * mis_weights) ** 2) / np.sum(mis_weights)
+    iref = mt_elements * n_ref
+    rms = np.sqrt(np.sum(residuals[:-iref] ** 2) / len(residuals[:-iref]))
+    wrms = np.sqrt(
+        np.sum((residuals[:-iref] * mis_weights.reshape(-1)) ** 2) / np.sum(mis_weights)
+    )
 
     logger.info(
         f"Unweighted and weighted RMS are: {rms :7.1e} and {wrms :7.1e} normalized Nm"
@@ -1226,35 +1290,47 @@ def solve_entry(
     }
 
     # Save weights and norms for analysis
-    io.save_amplitudes(
-        core.file("amplitude_summary", phase="P", suffix=outsuf, directory=directory),
-        pamp_subset,
-        [pa_norm.flat[:], p_norm.flat[:], miswght_p, p_residuals],
-        ["AmplNorm", "EquaNorm", "MisfitWght", "Residual"],
-        ["{:8.2e}", "{:8.2e}", "{:10.8f}", "{:8.1e}"],
-    )
+    if save_files:
+        io.save_amplitudes(
+            core.file(
+                "amplitude_summary", phase="P", suffix=outsuf, directory=directory
+            ),
+            pamp_subset,
+            [pa_norm.flat[:], p_norm.flat[:], miswght_p, p_residuals],
+            ["AmplNorm", "EquaNorm", "MisfitWght", "Residual"],
+            ["{:8.2e}", "{:8.2e}", "{:10.8f}", "{:8.1e}"],
+        )
 
-    io.save_amplitudes(
-        core.file("amplitude_summary", phase="S", suffix=outsuf, directory=directory),
-        samp_subset,
-        [
-            sa_norm[:, 0],
-            s_norm[:, 0],
-            s_norm[:, 1],
-            miswght_s2[:, 0],
-            s_residuals[:, 0],
-            s_residuals[:, 1],
-        ],
-        ["AmplNorm", "EquaNorm1", "EquaNorm2", "MisfitWght", "Residual1", "Residual2"],
-        ["{:8.2e}", "{:8.2e}", "{:8.2e}", "{:10.8f}", "{:9.2e}", "{:9.2e}"],
-    )
+        io.save_amplitudes(
+            core.file(
+                "amplitude_summary", phase="S", suffix=outsuf, directory=directory
+            ),
+            samp_subset,
+            [
+                sa_norm[:, 0],
+                s_norm[:, 0],
+                s_norm[:, 1],
+                miswght_s2[:, 0],
+                s_residuals[:, 0],
+                s_residuals[:, 1],
+            ],
+            [
+                "AmplNorm",
+                "EquaNorm1",
+                "EquaNorm2",
+                "MisfitWght",
+                "Residual1",
+                "Residual2",
+            ],
+            ["{:8.2e}", "{:8.2e}", "{:8.2e}", "{:10.8f}", "{:9.2e}", "{:9.2e}"],
+        )
 
-    # Save the results right away
-    io.write_mt_table(
-        relmts,
-        core.file("relative_mt", suffix=outsuf, directory=directory),
-        harvard_convention=config["harvard_convention"],
-    )
+        # Save the results right away
+        io.write_mt_table(
+            relmts,
+            core.file("relative_mt", suffix=outsuf, directory=directory),
+            harvard_convention=config["harvard_convention"],
+        )
 
     # Indices in subsets of events
     ievp = utils.event_indices(pamp_subset)
@@ -1280,7 +1356,7 @@ def solve_entry(
             stad,
             phd,
             s_triplets,
-            False,
+            True,  # We need the Bsyn relate to the same events as the observed ones
         )
 
         # Load the waveforms to compute a posteori misfits and ccs
@@ -1411,63 +1487,65 @@ def solve_entry(
         B2obs = np.array([samp.amp_acb for samp in samp_subset])
 
         # Amplitude residuals
-        Ares = Aobs / Asyn
-        B1res = B1obs / Bsyn[:, 0]
-        B2res = B2obs / Bsyn[:, 1]
+        # We here discard the sign differnce to avoid negative values in the logarithm
+        Ares = np.abs(Aobs) / np.abs(Asyn)
+        B1res = np.abs(B1obs) / np.abs(Bsyn[:, 0])
+        B2res = np.abs(B2obs) / np.abs(Bsyn[:, 1])
 
         logger.info("Collecting event statistics...")
 
         # amplitude RMS per event
         amp_rmss = {
             evn: np.sqrt(
-                np.sum(utils.signed_log(Ares[ievp[evn]]) ** 2)
-                + np.sum(utils.signed_log(B1res[ievs[evn]]) ** 2)
-                + np.sum(utils.signed_log(B2res[ievs[evn]]) ** 2)
+                np.sum(Ares[ievp[evn]] ** 2)
+                + np.sum(B1res[ievs[evn]] ** 2)
+                + np.sum(B2res[ievs[evn]] ** 2)
+                / (len(ievp[evn]) + sfac * len(ievs[evn]))
             )
-            / (len(ievp[evn]) + sfac * len(ievs[evn]))
             for evn in relmts
         }
 
         # Synthetic amplitudes
-        for ph, amps in zip("PS", [pamp_synthetic, samp_synthetic]):
-            outfile = core.file(
-                "amplitude_observation",
-                directory=directory,
-                phase=ph,
-                suffix=synsuf,
+        if save_files:
+            for ph, amps in zip("PS", [pamp_synthetic, samp_synthetic]):
+                outfile = core.file(
+                    "amplitude_observation",
+                    directory=directory,
+                    phase=ph,
+                    suffix=synsuf,
+                )
+                io.save_amplitudes(outfile, amps)
+
+            # Save reduced amplitude set to file. Use the output suffix.
+            io.save_amplitudes(
+                core.file(
+                    "amplitude_summary", phase="P", suffix=synsuf, directory=directory
+                ),
+                pamp_subset,
+                [p_residuals, Ares, miswght_p, amp_norm[:n_p].flat[:]]
+                + [p_norm.flat[:], Asyn, ppms],
+                [" MomResidual", "AmpResidual", "MisfitWght", "AmplWght", "EquaNorm"]
+                + ["PredAab ", "PredMis"],
+                ["{:11.3e}", "{:11.3e}", "{:10.5f}", "{:8.4f}", "{:7.2e}"]
+                + ["{:8.2e}", "{:7.5f}"],
             )
-            io.save_amplitudes(outfile, amps)
 
-        # Save reduced amplitude set to file. Use the output suffix.
-        io.save_amplitudes(
-            core.file(
-                "amplitude_summary", phase="P", suffix=synsuf, directory=directory
-            ),
-            pamp_subset,
-            [p_residuals, Ares, miswght_p, amp_norm[:n_p].flat[:]]
-            + [p_norm.flat[:], Asyn, ppms],
-            [" MomResidual", "AmpResidual", "MisfitWght", "AmplWght", "EquaNorm"]
-            + ["PredAab ", "PredMis"],
-            ["{:11.3e}", "{:11.3e}", "{:10.5f}", "{:8.4f}", "{:7.2e}"]
-            + ["{:8.2e}", "{:7.5f}"],
-        )
-
-        # Recall: s_residual and eq_norm do not have nan for the 2nd S equation, if we excluded them
-        io.save_amplitudes(
-            core.file(
-                "amplitude_summary", phase="S", suffix=synsuf, directory=directory
-            ),
-            samp_subset,
-            [s_residuals[:, 0], s_residuals[:, 1], B1res, B2res]
-            + [miswght_s]
-            + [amp_norm[n_p : n_p + n_s : sfac].flat[:]]
-            + [s_norm[:, 0], s_norm[:, 1], Bsyn[:, 0], Bsyn[:, 1], spms],
-            [" MomResidual1", "MomResidual2", "AmpResidual1", "AmpResidual2"]
-            + ["MisfitWght", "AmplWght", "EquaNorm1", "EquaNorm2", "PredBabc"]
-            + ["PredBacb", "PredMis"],
-            ["{:12.3e}", "{:12.3e}", "{:12.3e}", "{:12.3e}", "{:10.5f}"]
-            + ["{:8.4f}", "{:9.3e}", "{:9.3e}", "{:8.2e}", "{:8.2e}", "{:7.5f}"],
-        )
+            # Recall: s_residual and eq_norm do not have nan for the 2nd S equation, if we excluded them
+            io.save_amplitudes(
+                core.file(
+                    "amplitude_summary", phase="S", suffix=synsuf, directory=directory
+                ),
+                samp_subset,
+                [s_residuals[:, 0], s_residuals[:, 1], B1res, B2res]
+                + [miswght_s]
+                + [amp_norm[n_p : n_p + n_s : sfac].flat[:]]
+                + [s_norm[:, 0], s_norm[:, 1], Bsyn[:, 0], Bsyn[:, 1], spms],
+                [" MomResidual1", "MomResidual2", "AmpResidual1", "AmpResidual2"]
+                + ["MisfitWght", "AmplWght", "EquaNorm1", "EquaNorm2", "PredBabc"]
+                + ["PredBacb", "PredMis"],
+                ["{:12.3e}", "{:12.3e}", "{:12.3e}", "{:12.3e}", "{:10.5f}"]
+                + ["{:8.4f}", "{:9.3e}", "{:9.3e}", "{:8.2e}", "{:8.2e}", "{:7.5f}"],
+            )
 
     # Moment RMS per event
     res_rmss = {
@@ -1493,8 +1571,8 @@ def solve_entry(
     misps, ccps = np.array([(amp.misfit, amp.correlation) for amp in pamp_subset]).T
     misss, ccss = np.array([(amp.misfit, amp.correlation) for amp in samp_subset]).T
 
-    avmiss = {
-        evn: np.mean(np.concatenate((misps[ievp[evn]], misss[ievs[evn]])))
+    medmiss = {
+        evn: np.median(np.concatenate((misps[ievp[evn]], misss[ievs[evn]])))
         for evn in relmts
     }
 
@@ -1505,6 +1583,30 @@ def solve_entry(
         )
         for evn in relmts
     }
+
+    synmedmiss = {}
+    synavccs = {}
+    if do_predict:
+        # Average misfits and correlation coefficients
+        misps, ccps = np.array(
+            [(amp.misfit, amp.correlation) for amp in pamp_synthetic]
+        ).T
+        misss, ccss = np.array(
+            [(amp.misfit, amp.correlation) for amp in samp_synthetic]
+        ).T
+
+        synmedmiss = {
+            evn: np.median(np.concatenate((misps[ievp[evn]], misss[ievs[evn]])))
+            for evn in relmts
+        }
+
+        # Fisher-average the absolute correlations
+        synavccs = {
+            evn: utils.fisher_average(
+                np.abs(np.concatenate((ccps[ievp[evn]], ccss[ievs[evn]])))
+            )
+            for evn in relmts
+        }
 
     gaps = angle.azimuth_gap(phd, pamp_subset, samp_subset)
 
@@ -1525,14 +1627,15 @@ def solve_entry(
                 bootmts[incl_ev[i]].append(momt)
 
         # Make and save the bootstrap results
-        io.write_mt_table(
-            bootmts,
-            core.file("relative_mt", suffix=outsuf + "-boot", directory=directory),
-            harvard_convention=config["harvard_convention"],
-        )
+        if save_files:
+            io.write_mt_table(
+                bootmts,
+                core.file("relative_mt", suffix=outsuf + "-boot", directory=directory),
+                harvard_convention=config["harvard_convention"],
+            )
 
         # Compute bootstrap parameters
-        boot_mom = mt.norm_rms(bootmts, relmts)
+        boot_mom = mt.residual_rms(bootmts, relmts)
         boot_kag = mt.kagan_rms(bootmts, relmts)
         boot_sca = mt.scalar_product_rms(bootmts, relmts)
     else:
@@ -1543,14 +1646,15 @@ def solve_entry(
     sumf = core.file("mt_summary", suffix=outsuf, directory=directory)
     logger.info(f"Saving full summary to: {sumf}")
 
-    io.save_mt_result_summary(
-        sumf,
+    summary = io.make_mt_result_summary(
         evd,
         relmts,
         gaps,
         links,
-        avmiss,
+        medmiss,
         avccs,
+        synmedmiss,
+        synavccs,
         res_rmss,
         wres_rmss,
         amp_rmss,
@@ -1558,6 +1662,27 @@ def solve_entry(
         boot_kag,
         boot_mom,
     )
+
+    if save_files:
+        io.save_mt_result_summary(
+            sumf,
+            evd,
+            relmts,
+            gaps,
+            links,
+            medmiss,
+            avccs,
+            synmedmiss,
+            synavccs,
+            res_rmss,
+            wres_rmss,
+            amp_rmss,
+            boot_sca,
+            boot_kag,
+            boot_mom,
+        )
+
+    return relmts, summary
 
 
 def plot_alignment_entry(
@@ -1641,8 +1766,9 @@ def plot_alignment_entry(
         dt_pca = None
 
     if do_exclude:
-        excl = io.read_exclude_files(config["exclude_files"])
+        excl = io.read_exclude_files(config["exclude_files"], directory)
         iin, event_list = qc.included_events(excl, **hdr.kwargs(qc.included_events))
+        hdr["events_"] = event_list
 
     # Get cc from file or recompute
     if cc_method == "file":
@@ -1667,7 +1793,7 @@ def plot_alignment_entry(
         raise ValueError(f"Unknown cc_method: {cc_method}")
 
     fig, _ = plot.alignment(
-        arr,
+        arr[iin, :, :],
         hdr,
         dt_mccc,
         dt_rms,
@@ -1684,6 +1810,8 @@ def plot_alignment_entry(
         fig.savefig(saveas)
     elif confirm:
         input("Press any key to continue...")
+
+    close(fig)
 
 
 def plot_spectra_entry(
@@ -1745,6 +1873,8 @@ def plot_spectra_entry(
     else:
         input("Press any key to continue...")
 
+    close(fig)
+
 
 def plot_amplitude_entry(
     ampfile: Path,
@@ -1800,6 +1930,8 @@ def plot_amplitude_entry(
     else:
         input("Press any key to continue...")
 
+    close(fig)
+
 
 def plot_connections_entry(
     ampfile: Path,
@@ -1845,6 +1977,8 @@ def plot_connections_entry(
     else:
         input("Press any key to continue...")
 
+    close(fig)
+
 
 # Mapping of sorting/coloring keys to their description
 _attr_keys = {
@@ -1856,8 +1990,10 @@ _attr_keys = {
     "links": "Total links",
     "p-links": "P links",
     "s-links": "S links",
-    "misfit": "Average waveform misfit",
+    "misfit": "Median waveform misfit",
     "correlation": "Average waveform correlation",
+    "predicted-misfit": "Median predicted waveform misfit",
+    "predicted-correlation": "Average predicted waveform correlation",
     "residual-rms": "Log10 RMS of inversion residuals (scaled Nm)",
     "weighted-rms": "Log10 RMS of weighted inversion residuals (scaled Nm)",
     "amplitude-rms": "Amplitude misfit RMS",
@@ -1875,6 +2011,7 @@ def plot_mt_entry(
     sort_by: str | None = None,
     color_by: str | None = None,
     saveas: Path | str | None = None,
+    directory: Path = Path(),
 ) -> None:
     """Plot moment tensors
 
@@ -1890,6 +2027,8 @@ def plot_mt_entry(
         Overlay DC component at this fraction of the full moment
     saveas:
         If given, save the figure to this path instead of showing it interactively
+    directory:
+        Root directory of the config.
     """
 
     # Attributes only found in sumary file
@@ -1900,6 +2039,8 @@ def plot_mt_entry(
         "s-links",
         "misfit",
         "correlation",
+        "predicted-misfit",
+        "predicted-correlation",
         "residual-rms",
         "weighted-rms",
         "amplitude-rms",
@@ -1909,7 +2050,7 @@ def plot_mt_entry(
     ]
 
     mtd = io.read_mt_table(mtfile, harvard_convention=config["harvard_convention"])
-    evd = io.read_event_table(config["event_file"])
+    evd = io.read_event_table(directory / config["event_file"])
 
     evns = np.array(list(mtd))
     names = [evd[evn].name for evn in mtd]
@@ -1920,12 +2061,15 @@ def plot_mt_entry(
 
     if sort_by in summary_atts or color_by in summary_atts:
         try:
-            mtdata = np.loadtxt(mtfile, usecols=[14] + list(range(16, 26))).T
+            # Format with name in col 7
+            # mtdata = np.loadtxt(mtfile, usecols=[14] + list(range(16, 28))).T
+            # Format without name, but north in col 7
+            mtdata = np.loadtxt(mtfile, usecols=[13] + list(range(15, 27))).T
         except IndexError:
             msg = "Too few columns in mtfile. Please give a 'mt_summary' file."
             raise IndexError(msg)
     else:
-        mtdata = np.full((11, len(mtd)), np.nan)
+        mtdata = np.full((13, len(mtd)), np.nan)
 
     keys = {
         None: np.arange(len(mtd)),
@@ -1937,14 +2081,16 @@ def plot_mt_entry(
         "links": mtdata[1, :] + mtdata[2, :],
         "misfit": mtdata[3,],
         "correlation": mtdata[4,],
+        "predicted-misfit": mtdata[5,],
+        "predicted-correlation": mtdata[6,],
         "p-links": mtdata[1, :],
         "s-links": mtdata[2, :],
-        "residual-rms": np.log10(mtdata[5, :]),
-        "weighted-rms": np.log10(mtdata[6, :]),
-        "amplitude-rms": mtdata[7, :],
-        "boot-scalprod": mtdata[8, :],
-        "boot-kagan": mtdata[9, :],
-        "boot-moment": mtdata[10, :],
+        "residual-rms": np.log10(mtdata[7, :]),
+        "weighted-rms": np.log10(mtdata[8, :]),
+        "amplitude-rms": mtdata[9, :],
+        "boot-scalprod": mtdata[10, :],
+        "boot-kagan": mtdata[11, :],
+        "boot-moment": mtdata[12, :],
     }
 
     try:
@@ -1978,6 +2124,8 @@ def plot_mt_entry(
         fig.savefig(saveas)
     else:
         input("Press any key to continue...")
+
+    close(fig)
 
 
 plot_mt_entry.__doc__ += """
@@ -2048,8 +2196,7 @@ def make_parser() -> ArgumentParser:
     }
 
     parser = ArgumentParser(
-        description="""
-Software for computing relative seismic moment tensors"""
+        description="""Software for computing relative seismic moment tensors"""
     )
 
     subpars = parser.add_subparsers(dest="mode")
@@ -2089,7 +2236,6 @@ Software for computing relative seismic moment tensors"""
 
     # Now set the functions to be called
     init_p.set_defaults(command=core.init)
-    align_p.set_defaults(command=align_entry)
     amp_p.set_defaults(command=amplitude_entry)
     solve_p.set_defaults(command=solve_entry)
 
@@ -2108,6 +2254,12 @@ Software for computing relative seismic moment tensors"""
     align_p.add_argument(*option["overwrite"][0], **option["overwrite"][1])
 
     align_p.add_argument(
+        "--manual",
+        action="store_true",
+        help="Apply manual time shifts from `manual_shift_file`",
+    )
+
+    align_p.add_argument(
         "--mccc",
         action="store_true",
         help="Align with Multi-Channel Cross Correlation (MCCC)",
@@ -2118,6 +2270,12 @@ Software for computing relative seismic moment tensors"""
         "--pca",
         action="store_true",
         help="Align with principal component analysis (PCA).",
+    )
+
+    align_p.add_argument(
+        "--nocc",
+        action="store_true",
+        help="Do not compute cross-correlations",
     )
 
     # Sub arguments of the exlusion routine
@@ -2207,10 +2365,11 @@ Software for computing relative seismic moment tensors"""
     solve_p.add_argument(*option["overwrite"][0], **option["overwrite"][1])
     solve_p.add_argument(
         "--predict",
-        action="store_true",
+        "-p",
+        type=int,
         help=(
             "Predict relative amplitudes of the solution and compute "
-            "prediction misfits"
+            "prediction misfits relative to given alignment iteration."
         ),
     )
 
@@ -2405,21 +2564,48 @@ def main(args=None):
     # Convert parsers to function kwargs
     kwargs = dict(directory=parent)
     if parsed.mode == "solve":
-        kwargs.update(dict(iteration=n_align, do_predict=parsed.predict))
+        do_predict = False
+        n_align = 0
+        if parsed.predict is not None:
+            n_align = parsed.predict
+            do_predict = True
+        solve_entry(config, parent, do_predict, n_align)
+        return
 
     if parsed.mode == "amplitude" or parsed.mode == "align":
         kwargs.update(dict(iteration=n_align, overwrite=overwrite))
 
     if parsed.mode == "align":
+
+        if parsed.manual:
+            logger.info("Appling manual time shifts")
+
         if parsed.mccc:
             logger.info("Aligning with MCCC")
+
         if parsed.pca:
             logger.info("Aligning with PCA")
-        if not (parsed.pca or parsed.mccc):
+
+        if not (parsed.pca or parsed.mccc) and not parsed.manual:
             logger.info("Aligning with MCCC and PCA")
-            parsed.pca = True
             parsed.mccc = True
-        kwargs.update(dict(do_pca=parsed.pca, do_mccc=parsed.mccc))
+            parsed.pca = True
+
+        if parsed.manual and parsed.mccc:
+            logger.warning("Both manual and MCCC alignment requested.")
+            logger.warning("MCCC might override manual alignment.")
+
+        align_entry(
+            config,
+            parent,
+            n_align,
+            parsed.manual,
+            parsed.mccc,
+            parsed.pca,
+            parsed.overwrite,
+            not (parsed.nocc),
+        )
+        return
 
     if parsed.mode == "exclude":
         exclude_entry(

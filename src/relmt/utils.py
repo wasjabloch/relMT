@@ -399,7 +399,7 @@ def phase_dict_hash_plunge(
     )
 
     # Distance and depth coordinate vectors
-    # Distance is expected to begin at 0, else strange IndexErrors occur
+    # Distance and depth are expected to begin at 0, else strange IndexErrors occur
     maxdist = max(dist_dep_stdep[:, 0])
     maxdep = max(dist_dep_stdep[:, 1])
     logger.debug(f"Found maximum event-station distance: {maxdist} m")
@@ -407,6 +407,14 @@ def phase_dict_hash_plunge(
 
     distv = np.linspace(0.0, maxdist, nquerry)
     depv = np.linspace(0.0, maxdep, nquerry)
+
+    # Set depth of events above ground to smallest non-null depths in vector
+    iair = dist_dep_stdep[:, 1] <= 0
+
+    if sum(iair) > 0:
+        logger.warning(f"Detected {sum(iair)} air-quakes. Setting depth to {depv[1]} m")
+
+    dist_dep_stdep[iair, 1] = depv[1]
 
     vpmodel = vmodel[:, :2]
     vsmodel = vmodel[:, [0, 2]]
@@ -824,15 +832,15 @@ def valid_combinations(
 
         # Find neigbours
         nbrs = defaultdict(list)
-        for u, v in ipairs:
+        for u, v in pairs:
             nbrs[u].append(v)
             nbrs[v].append(u)
         for x in nbrs:
             nbrs[x].sort()
 
-        # For each edge (u, v) with u < v, intersect N(u) and N(v)
+        # For each edge (u, v) with assumed u < v, intersect N(u) and N(v)
         # but only keep neighbors > v to avoid duplicates.
-        for u, v in sorted(ipairs):
+        for u, v in sorted(pairs):
             nu = nbrs[u]
             nv = nbrs[v]
             i = j = 0
@@ -1358,8 +1366,9 @@ def _ccorf3_from_d_e_f_vectorized(d, e, f, M, trips):
 
 
 def ccorf3_all(gmat: np.ndarray, batch_size: int = 200000):
-    """
-    Triplet-wise S-wave correlations of seismogram matrix Generalized and optimized ccorf3 for all column triples.
+    """Triplet-wise S-wave correlations of seismogram matrix
+
+    Generalized and optimized ccorf3 for all column triples.
 
     Parameters
     ----------
@@ -1367,7 +1376,7 @@ def ccorf3_all(gmat: np.ndarray, batch_size: int = 200000):
         ``(samples, events)``
         Input matrix. Each event is assumed to be normalized
     batch_size:
-        Process up to this many triples per batch to control memory.
+        Process up to this many trios per batch to control memory.
 
     Returns
     -------
@@ -1395,10 +1404,9 @@ def ccorf3_all(gmat: np.ndarray, batch_size: int = 200000):
     logger.info(f"Computing correlations of {ncomb} combinations...")
 
     # Process in batches to keep memory bounded
-    nbatch = int(ncomb // batch_size)
+    nbatch = int(ncomb // batch_size) + 1
     while True:
-        nbatch -= 1
-        logger.debug(f"{nbatch} left...")
+        logger.debug(f"{nbatch} correlation batches left...")
 
         # Pull up to batch_size triples
         batch = []
@@ -1427,6 +1435,7 @@ def ccorf3_all(gmat: np.ndarray, batch_size: int = 200000):
         ccijk[j, i, k] = cc_batch[:, 0]
         ccijk[k, i, j] = cc_batch[:, 1]
         ccijk[k, j, i] = cc_batch[:, 2]
+        nbatch -= 1
 
     return ccijk
 
@@ -1535,7 +1544,6 @@ def mt_clusters(
     for cid, idxs in members.items():
         sub = square[np.ix_(idxs, idxs)]
         iclose = idxs[np.argmin(sub.mean(axis=1))]
-        evnclose = ev_list[iclose]
-        repr[cid] = evnclose
+        repr[cid] = ev_list[iclose]
 
     return label_dict, distance_matrix, repr

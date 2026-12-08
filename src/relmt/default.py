@@ -28,11 +28,9 @@ from numpy import inf
 config = dict(
     exclude_files=["exclude.yaml"],
     harvard_convention=False,
-    lag_times=[],
     loglevel="INFO",
     mt_constraint="none",
     auto_highpass_periods=1.0,
-    min_dynamic_range=1.0,
     two_s_equations=True,
     equation_batches=1,
     bootstrap_samples=0,

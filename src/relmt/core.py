@@ -218,10 +218,6 @@ basenames_phase_station = {
         "Time shifts from Multi-channel cross correlation",
         "dt_cc.txt",
     ),
-    "mccc_lag_times": (
-        "Pair wise lag times from Multi-channel cross correlation",
-        "lag_times.txt",
-    ),
     "cc_matrix": ("Cross-correlation matrix", "cc.txt"),
     "cc_vector": ("Averaged cross-correlation vector", "c.txt"),
     "pca_time_shift": ("Time shifts from principal component analysis", "dt_pca.txt"),
@@ -380,6 +376,20 @@ def file(
     return path
 
 
+def make_aligndir(iteration: int, directory=Path()) -> Path:
+    """Create an alignment directory with the given alignment number"""
+
+    algdir = directory / aligndir(iteration)
+
+    try:
+        os.mkdir(algdir)
+        logger.debug(f"Made directory: {algdir}")
+    except FileExistsError:
+        logger.debug(f"{algdir} exists.")
+
+    return algdir
+
+
 def init(directory: str | Path | None = None):
     """Initialize a working directory"""
 
@@ -394,7 +404,7 @@ def init(directory: str | Path | None = None):
     else:
         directory = Path()
 
-    for subdir in ["data", "align1", "align2", "amplitude", "result"]:
+    for subdir in ["data", "align1", "amplitude", "result"]:
         try:
             os.mkdir(directory / subdir)
             logger.debug(f"Made directory: {directory / subdir}")
@@ -701,19 +711,6 @@ Logging verbosity for relMT modules. One of 'DEBUG', 'INFO', 'WARNING', 'ERROR',
         """
 Number of threads to use in some parallel computations""",
     ),
-    "lag_times": (
-        "list[str]",
-        """
-Align parameters
---------------------
-
-Which MCCC lag times to write out. List any of:
-
-   - 'P': P lag times
-   - 'S-median': median of S lag time triplets
-   - 'S-residual': S lag times with lowest residuals
-   - 'S-cc': S lag times with highest cross-correlation values""",
-    ),
     "amplitude_suffix": (
         "str",
         """
@@ -728,9 +725,9 @@ Suffix appended to files, naming the parameters parsed to 'amplitude'""",
 Filter method to apply for amplitude measure. One of:
 
    - 'manual': Use 'highpass' and 'lowpass' of the waveform header files.
-   - 'auto': compute filter corners using the "auto" options below
-   - 'constrained': As 'auto', but read constraints on high- and lowpass from
-     header variables 'min_amp_highpass' and 'max_amp_lowpass'.""",
+   - 'auto': compute filter corners using the "auto" options below. Respect
+     constraints on high- and lowpass from header variables 'min_amp_highpass'
+     and 'max_amp_lowpass'.""",
     ),
     "auto_highpass_periods": (
         "float",
@@ -782,10 +779,10 @@ passband.""",
     "lowpass_event_phase_quantile": (
         "float",
         """
-Find the lowpass filter that is common to one phase of one event accross all
+Find the lowpass filter that is common to one phase of one event across all
 stations. Use the given quantile of the previously assigned lowpasses. `0`
 indicates minimum value, `0.5` median, `1` maximum value. The criterion is
-applied after the the individual waveform bandpasses are calculated or loaded
+applied after the individual waveform bandpasses are calculated or loaded
 from file.""",
     ),
     "amplitude_measure": (
@@ -803,6 +800,12 @@ Method to measure relative amplitudes. One of:
 Minimum ratio (dB) of low- / high-pass filter bandwidth in an amplitude ratio
 measurement. When positive, discard observation outside dynamic range. When
 negative, lower the high-pass until the (positive) dynamic range is reached.""",
+    ),
+    "discard_misfit": (
+        "float",
+        """
+Minimum amplitude misfit to discard after amplitude computation. Useful to
+reduce size of the amplitude files.""",
     ),
     "admit_suffix": (
         "str",
@@ -883,7 +886,8 @@ observations, and with a higher misfit.""",
     "max_s_equations": (
         "int",
         """
-As `max_p_equations`, but for S equations.""",
+As `max_p_equations`, but for S equations. A negative number is interpreted as
+factor of used P-equations (e.g. `-2` uses twice the number of P equations)""",
     ),
     "keep_events": (
         "list",
@@ -973,7 +977,6 @@ class Config:
         reference_mt_file: str | None = None,
         exclude_files: list[str] | None = None,
         harvard_convention: bool | None = None,
-        lag_times: list[str] | None = None,
         amplitude_suffix: str = "",
         admit_suffix: str = "",
         result_suffix: str = "",
@@ -991,6 +994,7 @@ class Config:
         lowpass_event_phase_quantile: float | None = None,
         amplitude_measure: str | None = None,
         min_dynamic_range: float | None = None,
+        discard_misfit: float | None = None,
         min_amplitude_misfit: float | None = None,
         max_amplitude_misfit: float | None = None,
         max_s_amplitude_misfit: float | None = None,
@@ -1053,7 +1057,7 @@ class Config:
                 value = [float(value[0]), float(value[1])]
             elif key in ["events_", "keep_events", "reference_mts"]:
                 value = [int(val) for val in value]
-            elif key in ["lag_times" or "exclude_files"]:
+            elif key in ["exclude_files"]:
                 if type(value) == str:
                     value = [value]
                 elif value is None:
@@ -1153,10 +1157,9 @@ class Config:
                 f"Unknown 'amplitude_measure': {value}. "
                 "Must be 'direct' or 'indirect'."
             )
-        if key == "amplitude_filter" and value not in ["manual", "auto", "constrained"]:
+        if key == "amplitude_filter" and value not in ["manual", "auto"]:
             raise ValueError(
-                f"Unknown 'amplitude_filter': {value}. "
-                "Must be 'manual', 'auto', or 'constrained'."
+                f"Unknown 'amplitude_filter': {value}. " "Must be 'manual' or 'auto'."
             )
         if key == "auto_lowpass_method" and value not in [
             "duration",
@@ -1355,10 +1358,22 @@ event exclusion""",
         """
 Minimum allowed expansion coefficient norm of a waveform for event exclusion""",
     ),
+    "keep_events": (
+        "list",
+        """
+Events not to exclude even though they do not pass none of the above thresholds""",
+    ),
+    "manual_shift_file": (
+        "str",
+        """
+When using `relmt align --manual`, apply time shifts from this YAML file. Format
+is `event number`: `time shift`, where `time shift` is positive seconds to shift
+the waveform to a later time (to the right).""",
+    ),
     "combine_neighbors": (
         "int",
         """
-Combine this many nearest neighboring events. Ignored when using
+Combine this many nearest neighboring events. ignored when using
 'combinations_from_file'.""",
     ),
     "combinations_from_file": (
@@ -1370,13 +1385,13 @@ Combine event pairs stored in file 'STATION_PHASE-combination.txt'""",
         "float",
         """
 Minimum highpass filter corner (Hertz) used by `relmt amplitude` when
-'amplitude_filter' is 'constrained'""",
+'amplitude_filter' is 'auto'""",
     ),
     "max_amp_lowpass": (
         "float",
         """
 Maximum lowpass filter corner (Hertz) used by `relmt amplitude` when
-'amplitude_filter' is 'constrained'""",
+'amplitude_filter' is 'auto'""",
     ),
     "events_": (
         "list",
@@ -1426,6 +1441,8 @@ class Header(Config):
         min_signal_noise_ratio: float | None = None,
         min_correlation: float | None = None,
         min_expansion_coefficient_norm: float | None = None,
+        keep_events: list = [],
+        manual_shift_file: str | None = None,
         combine_neighbors: int | None = None,
         combinations_from_file: bool | None = None,
         min_amp_highpass: float | None = None,
