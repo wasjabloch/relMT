@@ -406,7 +406,7 @@ def test_save_read_p_amplitudes():
         )
     os.remove(fid.name)
 
-    assert pytest.approx(pamps1) == pamps2
+    assert [pytest.approx(pamp) for pamp in pamps1] == pamps2
     assert pytest.approx(sta) == ["STA1", "STA1"]
     assert pytest.approx(phs) == ["P", "P"]
     assert pytest.approx(ev1) == [0, 0]
@@ -451,7 +451,7 @@ def test_save_read_s_amplitudes():
         ) = io.read_amplitudes(fid.name, "S", unpack=True)
     os.remove(fid.name)
 
-    assert pytest.approx(samps1) == samps2
+    assert [pytest.approx(samp) for samp in samps1] == samps2
     assert pytest.approx(sta) == ["STA1", "STA1"]
     assert pytest.approx(phs) == ["S", "S"]
     assert pytest.approx(ev1) == [0, 0]

@@ -344,15 +344,15 @@ def test_iterate_waveid(tmp_path):
 
 def test_iterate_event_pair():
     pairs = list(core.iterate_event_pair(3))
-    assert pytest.approx(pairs) == [(0, 1), (0, 2), (1, 2)]
+    assert [pytest.approx(pair) for pair in pairs] == [(0, 1), (0, 2), (1, 2)]
 
     pairs = list(core.iterate_event_pair(3, event_list=[0, 2, 4]))
-    assert pytest.approx(pairs) == [(0, 2), (0, 4), (2, 4)]
+    assert [pytest.approx(pair) for pair in pairs] == [(0, 2), (0, 4), (2, 4)]
 
 
 def test_iterate_event_triplet():
     triplets = list(core.iterate_event_triplet(4))
-    assert pytest.approx(triplets) == [
+    assert [pytest.approx(triplet) for triplet in triplets] == [
         (0, 1, 2),
         (0, 1, 3),
         (0, 2, 3),
@@ -360,7 +360,7 @@ def test_iterate_event_triplet():
     ]
 
     triplets = list(core.iterate_event_triplet(4, event_list=[0, 1, 3, 4]))
-    assert pytest.approx(triplets) == [
+    assert [pytest.approx(triplet) for triplet in triplets] == [
         (0, 1, 3),
         (0, 1, 4),
         (0, 3, 4),
