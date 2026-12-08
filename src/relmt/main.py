@@ -1037,8 +1037,12 @@ def admit_entry(
 
 
 def solve_entry(
-    config: core.Config, directory: Path = Path(), do_predict=False, iteration: int = 0
-) -> None:
+    config: core.Config,
+    directory: Path = Path(),
+    do_predict=False,
+    iteration: int = 0,
+    save_files: bool = True,
+) -> tuple[list[core.MT], np.ndarray]:
     """Construct linear system ans solve for moment tensors.
 
     This function is called when executing 'relmt solve' from the command line.
@@ -1058,6 +1062,8 @@ def solve_entry(
         Current alignment iteration number. `0`: read from 'data/', `>0` read from
         alignment iteration folder. Number parsed to the '--alignment' option.
         Only required when do_predict is `True`
+    save_files:
+        Write the results to disc.
     """
 
     # These values require a conscious choice
@@ -1284,35 +1290,47 @@ def solve_entry(
     }
 
     # Save weights and norms for analysis
-    io.save_amplitudes(
-        core.file("amplitude_summary", phase="P", suffix=outsuf, directory=directory),
-        pamp_subset,
-        [pa_norm.flat[:], p_norm.flat[:], miswght_p, p_residuals],
-        ["AmplNorm", "EquaNorm", "MisfitWght", "Residual"],
-        ["{:8.2e}", "{:8.2e}", "{:10.8f}", "{:8.1e}"],
-    )
+    if save_files:
+        io.save_amplitudes(
+            core.file(
+                "amplitude_summary", phase="P", suffix=outsuf, directory=directory
+            ),
+            pamp_subset,
+            [pa_norm.flat[:], p_norm.flat[:], miswght_p, p_residuals],
+            ["AmplNorm", "EquaNorm", "MisfitWght", "Residual"],
+            ["{:8.2e}", "{:8.2e}", "{:10.8f}", "{:8.1e}"],
+        )
 
-    io.save_amplitudes(
-        core.file("amplitude_summary", phase="S", suffix=outsuf, directory=directory),
-        samp_subset,
-        [
-            sa_norm[:, 0],
-            s_norm[:, 0],
-            s_norm[:, 1],
-            miswght_s2[:, 0],
-            s_residuals[:, 0],
-            s_residuals[:, 1],
-        ],
-        ["AmplNorm", "EquaNorm1", "EquaNorm2", "MisfitWght", "Residual1", "Residual2"],
-        ["{:8.2e}", "{:8.2e}", "{:8.2e}", "{:10.8f}", "{:9.2e}", "{:9.2e}"],
-    )
+        io.save_amplitudes(
+            core.file(
+                "amplitude_summary", phase="S", suffix=outsuf, directory=directory
+            ),
+            samp_subset,
+            [
+                sa_norm[:, 0],
+                s_norm[:, 0],
+                s_norm[:, 1],
+                miswght_s2[:, 0],
+                s_residuals[:, 0],
+                s_residuals[:, 1],
+            ],
+            [
+                "AmplNorm",
+                "EquaNorm1",
+                "EquaNorm2",
+                "MisfitWght",
+                "Residual1",
+                "Residual2",
+            ],
+            ["{:8.2e}", "{:8.2e}", "{:8.2e}", "{:10.8f}", "{:9.2e}", "{:9.2e}"],
+        )
 
-    # Save the results right away
-    io.write_mt_table(
-        relmts,
-        core.file("relative_mt", suffix=outsuf, directory=directory),
-        harvard_convention=config["harvard_convention"],
-    )
+        # Save the results right away
+        io.write_mt_table(
+            relmts,
+            core.file("relative_mt", suffix=outsuf, directory=directory),
+            harvard_convention=config["harvard_convention"],
+        )
 
     # Indices in subsets of events
     ievp = utils.event_indices(pamp_subset)
@@ -1488,45 +1506,46 @@ def solve_entry(
         }
 
         # Synthetic amplitudes
-        for ph, amps in zip("PS", [pamp_synthetic, samp_synthetic]):
-            outfile = core.file(
-                "amplitude_observation",
-                directory=directory,
-                phase=ph,
-                suffix=synsuf,
+        if save_files:
+            for ph, amps in zip("PS", [pamp_synthetic, samp_synthetic]):
+                outfile = core.file(
+                    "amplitude_observation",
+                    directory=directory,
+                    phase=ph,
+                    suffix=synsuf,
+                )
+                io.save_amplitudes(outfile, amps)
+
+            # Save reduced amplitude set to file. Use the output suffix.
+            io.save_amplitudes(
+                core.file(
+                    "amplitude_summary", phase="P", suffix=synsuf, directory=directory
+                ),
+                pamp_subset,
+                [p_residuals, Ares, miswght_p, amp_norm[:n_p].flat[:]]
+                + [p_norm.flat[:], Asyn, ppms],
+                [" MomResidual", "AmpResidual", "MisfitWght", "AmplWght", "EquaNorm"]
+                + ["PredAab ", "PredMis"],
+                ["{:11.3e}", "{:11.3e}", "{:10.5f}", "{:8.4f}", "{:7.2e}"]
+                + ["{:8.2e}", "{:7.5f}"],
             )
-            io.save_amplitudes(outfile, amps)
 
-        # Save reduced amplitude set to file. Use the output suffix.
-        io.save_amplitudes(
-            core.file(
-                "amplitude_summary", phase="P", suffix=synsuf, directory=directory
-            ),
-            pamp_subset,
-            [p_residuals, Ares, miswght_p, amp_norm[:n_p].flat[:]]
-            + [p_norm.flat[:], Asyn, ppms],
-            [" MomResidual", "AmpResidual", "MisfitWght", "AmplWght", "EquaNorm"]
-            + ["PredAab ", "PredMis"],
-            ["{:11.3e}", "{:11.3e}", "{:10.5f}", "{:8.4f}", "{:7.2e}"]
-            + ["{:8.2e}", "{:7.5f}"],
-        )
-
-        # Recall: s_residual and eq_norm do not have nan for the 2nd S equation, if we excluded them
-        io.save_amplitudes(
-            core.file(
-                "amplitude_summary", phase="S", suffix=synsuf, directory=directory
-            ),
-            samp_subset,
-            [s_residuals[:, 0], s_residuals[:, 1], B1res, B2res]
-            + [miswght_s]
-            + [amp_norm[n_p : n_p + n_s : sfac].flat[:]]
-            + [s_norm[:, 0], s_norm[:, 1], Bsyn[:, 0], Bsyn[:, 1], spms],
-            [" MomResidual1", "MomResidual2", "AmpResidual1", "AmpResidual2"]
-            + ["MisfitWght", "AmplWght", "EquaNorm1", "EquaNorm2", "PredBabc"]
-            + ["PredBacb", "PredMis"],
-            ["{:12.3e}", "{:12.3e}", "{:12.3e}", "{:12.3e}", "{:10.5f}"]
-            + ["{:8.4f}", "{:9.3e}", "{:9.3e}", "{:8.2e}", "{:8.2e}", "{:7.5f}"],
-        )
+            # Recall: s_residual and eq_norm do not have nan for the 2nd S equation, if we excluded them
+            io.save_amplitudes(
+                core.file(
+                    "amplitude_summary", phase="S", suffix=synsuf, directory=directory
+                ),
+                samp_subset,
+                [s_residuals[:, 0], s_residuals[:, 1], B1res, B2res]
+                + [miswght_s]
+                + [amp_norm[n_p : n_p + n_s : sfac].flat[:]]
+                + [s_norm[:, 0], s_norm[:, 1], Bsyn[:, 0], Bsyn[:, 1], spms],
+                [" MomResidual1", "MomResidual2", "AmpResidual1", "AmpResidual2"]
+                + ["MisfitWght", "AmplWght", "EquaNorm1", "EquaNorm2", "PredBabc"]
+                + ["PredBacb", "PredMis"],
+                ["{:12.3e}", "{:12.3e}", "{:12.3e}", "{:12.3e}", "{:10.5f}"]
+                + ["{:8.4f}", "{:9.3e}", "{:9.3e}", "{:8.2e}", "{:8.2e}", "{:7.5f}"],
+            )
 
     # Moment RMS per event
     res_rmss = {
@@ -1608,11 +1627,12 @@ def solve_entry(
                 bootmts[incl_ev[i]].append(momt)
 
         # Make and save the bootstrap results
-        io.write_mt_table(
-            bootmts,
-            core.file("relative_mt", suffix=outsuf + "-boot", directory=directory),
-            harvard_convention=config["harvard_convention"],
-        )
+        if save_files:
+            io.write_mt_table(
+                bootmts,
+                core.file("relative_mt", suffix=outsuf + "-boot", directory=directory),
+                harvard_convention=config["harvard_convention"],
+            )
 
         # Compute bootstrap parameters
         boot_mom = mt.residual_rms(bootmts, relmts)
@@ -1626,8 +1646,7 @@ def solve_entry(
     sumf = core.file("mt_summary", suffix=outsuf, directory=directory)
     logger.info(f"Saving full summary to: {sumf}")
 
-    io.save_mt_result_summary(
-        sumf,
+    summary = io.make_mt_result_summary(
         evd,
         relmts,
         gaps,
@@ -1643,6 +1662,27 @@ def solve_entry(
         boot_kag,
         boot_mom,
     )
+
+    if save_files:
+        io.save_mt_result_summary(
+            sumf,
+            evd,
+            relmts,
+            gaps,
+            links,
+            medmiss,
+            avccs,
+            synmedmiss,
+            synavccs,
+            res_rmss,
+            wres_rmss,
+            amp_rmss,
+            boot_sca,
+            boot_kag,
+            boot_mom,
+        )
+
+    return relmts, summary
 
 
 def plot_alignment_entry(
@@ -2021,7 +2061,10 @@ def plot_mt_entry(
 
     if sort_by in summary_atts or color_by in summary_atts:
         try:
-            mtdata = np.loadtxt(mtfile, usecols=[14] + list(range(16, 28))).T
+            # Format with name in col 7
+            # mtdata = np.loadtxt(mtfile, usecols=[14] + list(range(16, 28))).T
+            # Format without name, but north in col 7
+            mtdata = np.loadtxt(mtfile, usecols=[13] + list(range(15, 27))).T
         except IndexError:
             msg = "Too few columns in mtfile. Please give a 'mt_summary' file."
             raise IndexError(msg)
