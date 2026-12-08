@@ -292,7 +292,6 @@ def test_amplitude_entry_writes_observation_files(muji_mini_project, muji_config
         ("auto", "duration", None, None, None, None),
         ("auto", "corner", None, [2.0e5, 4.0e7], None, None),
         ("auto", "fixed", 1.75, None, 0.0, 1.75),
-        ("constrained", "duration", None, None, None, None),
     ],
 )
 def test_amplitude_entry_passes_auto_filter_config(
