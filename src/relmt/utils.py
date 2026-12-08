@@ -1544,7 +1544,6 @@ def mt_clusters(
     for cid, idxs in members.items():
         sub = square[np.ix_(idxs, idxs)]
         iclose = idxs[np.argmin(sub.mean(axis=1))]
-        evnclose = ev_list[iclose]
-        repr[cid] = evnclose
+        repr[cid] = ev_list[iclose]
 
     return label_dict, distance_matrix, repr
