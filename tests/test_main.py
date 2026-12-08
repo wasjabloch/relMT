@@ -29,6 +29,7 @@ from pathlib import Path
 import numpy as np
 import shutil
 import pytest
+from matplotlib.figure import Figure
 
 try:
     # This is what IPython likes
@@ -144,8 +145,9 @@ def test_main_amplitdue(synthetic_aligned_waveforms):
 MUJI_MINI = Path(__file__).parent / "data" / "muji-mini"
 
 
-class DummyFigure:
+class DummyFigure(Figure):
     def __init__(self):
+        super().__init__()
         self.saved = []
         self.title = None
 
